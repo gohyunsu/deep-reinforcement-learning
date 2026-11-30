@@ -22,7 +22,9 @@ $$
 
 $\mathcal D$는 replay buffer의 전이 분포다. 계산한 $y_t$는 현재 온라인 망의 gradient가 흘러들지 않도록 고정된 target으로 취급한다. 실제로 종료한 상태라면 $d_t=1$이므로 다음 상태의 가치는 더하지 않는다. 예를 들어 $r_t=2$, $\gamma=0.9$, 다음 상태의 최대 target Q가 4라면 비종료 전이의 목표는 $5.6$이고, 종료 전이의 목표는 $2$다.
 
-**시간 제한으로 잘린 trajectory**는 실제 MDP 종료와 다르다. 환경을 reset하더라도 이론적인 TD 목표의 bootstrap 마스크는 $d_t=0$이고, 실제 종료라면 $d_t=1$이다. 다만 이 과제의 `run_hw3.py` 스타터는 `truncated` 전이를 replay에 **넣지 않고** reset한다. 따라서 이 코드에서는 잘린 마지막 전이에 대해 목표 자체를 계산하지 않는다. 평가용 `sample_trajectory`는 `terminated or truncated`로 rollout을 멈추되 `terminal` 배열에는 `terminated`를 기록한다. 수집 종료와 TD 종료를 혼동하지 말자.
+**시간 제한으로 수집을 멈춘 것**과 MDP가 실제로 종료한 것은 다르다. 계속되는 과업이라면 reset하더라도 TD 목표의 마스크는 $d_t=0$이고, 실제 종료에서는 $d_t=1$이다.
+
+이 과제의 `run_hw3.py`는 `truncated` 전이를 replay에 **넣지 않고** reset하므로, 잘린 마지막 전이에는 TD 목표를 계산하지 않는다. 평가용 `sample_trajectory`는 `terminated or truncated`에서 수집을 멈추고, `terminal` 배열에는 실제 종료인 `terminated`만 기록한다.
 
 구현할 함수의 연결은 다음과 같다.
 
@@ -32,9 +34,9 @@ $\mathcal D$는 replay buffer의 전이 분포다. 계산한 $y_t$는 현재 온
 4. **run_hw3.py의 학습 반복:** 수집, replay 삽입, 학습, 평가, 로그를 연결한다. 환경 단계와 gradient step은 별개로 센다.
 5. **utils.py의 sample_trajectory:** 상태·행동·보상·다음 상태·종료 정보를 같은 시점에 저장한다. terminated와 truncated를 구분해 bootstrap용 done을 저장한다.
 
-CartPole의 설정은 dqn_basic_config.py, Atari Asterix의 설정은 dqn_atari_config.py에서 만든다. replay_buffer.py의 MemoryEfficientReplayBuffer는 화면 stack을 매 transition마다 통째로 복제하지 않고 frame을 효율적으로 저장한다. 새 episode 첫 관측을 넣는 on_reset과 뒤따르는 frame을 넣는 insert의 호출 시점을 살펴야 stack이 episode 경계를 넘어 섞이지 않는다.
+CartPole의 설정은 dqn_basic_config.py, Atari Asterix의 설정은 dqn_atari_config.py에서 만든다. replay_buffer.py의 MemoryEfficientReplayBuffer는 겹치는 화면 stack을 매번 복제하는 대신 frame을 저장해 메모리를 아낀다. 새 episode의 첫 관측은 on_reset으로, 이후 frame은 insert로 넣어 서로 다른 episode의 화면이 섞이지 않게 한다.
 
-### 손코딩 지도: 한 batch의 TD 업데이트
+### 코드 흐름: 한 batch의 TD 업데이트
 
 `run_hw3.py`의 순서는 행동 선택, 한 단계 진행, replay 삽입, `learning_starts` 이후의 표본 추출과 갱신이다. CartPole에서는 현재·다음 관측 전체를 버퍼에 넣는다. Atari에서는 reset 때 첫 frame을 `on_reset`으로 알리고, 이후 `insert`에는 다음 관측의 마지막 frame만 준다. 평가용 `sample_trajectory`는 탐색률 0으로 별도 rollout을 만든다.
 
@@ -67,7 +69,7 @@ def update(self, obs, action, reward, next_obs, done, step):
 
 ## 2. Replay, target 망과 탐색
 
-연속해서 수집한 transition은 유사하다. replay buffer에서 무작위 minibatch를 뽑으면 샘플 상관을 줄이고 과거 경험을 재사용한다. 온라인 망을 매 단계 갱신하되 target 망을 주기적으로 복사하거나 소프트 갱신하면 회귀 목표가 온라인 망을 즉시 따라 움직이지 않는다. 두 장치는 서로 다른 불안정성을 해결한다.
+연속된 전이는 비슷한 상태를 담는 경우가 많다. Replay에서 무작위 minibatch를 뽑으면 이런 상관을 줄이면서 과거 경험을 다시 쓸 수 있다. Target network는 다른 문제를 다룬다. 온라인 망보다 천천히 갱신해, 예측을 바꿀 때 회귀 목표까지 즉시 움직이는 것을 늦춘다.
 
 행동을 고를 때 $\epsilon$-greedy는 확률 $\epsilon$로 무작위 행동을, 나머지 확률로 $\arg\max_a Q_\theta(s,a)$를 선택한다. 행동이 $m$개이고 최대 Q의 행동이 하나라면, 그 행동도 무작위 탐색에 포함되므로 전체 선택확률은 $1-\epsilon+\epsilon/m$이다. 학습 초반에는 $\epsilon$을 크게 두어 다양한 전이를 모으고 이후 낮춘다. 평가는 학습 중 탐색 설정과 별도로 정한다.
 
@@ -86,7 +88,7 @@ a^*=\arg\max_{a'}Q_\theta(s_{t+1},a'),\qquad
 y_t^{\rm Double}=r_t+\gamma(1-d_t)Q_{\bar\theta}(s_{t+1},a^*).
 $$
 
-선택과 평가에 쓰인 오차의 결합을 약하게 해 과대평가를 완화한다. 두 망이 학습 과정에서 관련되어 있으므로 편향을 완전히 없앤다는 뜻은 아니다. DQN target이 target 망에서 **최대 행동 선택과 값 평가를 모두 한다**는 점과 대조하면 식을 기억하기 쉽다.
+온라인 망이 우연히 높게 평가해 고른 행동도 target 망에서는 낮게 평가될 수 있다. 이렇게 선택과 평가를 나누면 같은 양의 오차가 두 번 쓰이는 효과를 줄인다. 다만 두 망의 오차가 완전히 독립은 아니므로 편향이 남을 수 있다. 일반 DQN은 이 두 역할을 모두 target 망에 맡긴다.
 
 ### Toy 실험의 두 질문
 
@@ -106,7 +108,7 @@ $$
 
 CartPole-v1에서는 DQN을 **seed 1·2·3**으로 실행해 평가 반환을 세 시드의 평균과 표준편차로 그린다. 세로축은 eval_return, 가로축은 학습 환경 단계 수로 맞춘다. 원래 설정의 점검 목표는 약 30만 단계 부근에 반환 500에 가까워지는 것이다. 이는 관찰 결과를 대신하지 않는다.
 
-학습률 비교에서는 기본 **0.001**과 변경 설정 **0.05**를 CartPole-v1에서 비교한다. 예측 Q값, critic error, 평가 반환의 **세 그래프**를 각각 두 학습률의 곡선으로 그린다. 예측 Q가 커져도 실제 반환이 좋아졌다는 증거는 아니다. 지나친 학습률은 움직이는 bootstrap 목표와 함수 근사의 오차를 증폭할 수 있다. 설명할 때는 “학습률을 키우면 무조건 발산한다”라고 쓰기보다 실제 세 곡선의 시간 순서를 근거로 원인을 분석한다.
+학습률 비교에서는 기본 **0.001**과 변경 설정 **0.05**를 CartPole-v1에서 비교한다. 예측 Q값, critic error, 평가 반환의 **세 그래프**에 각각 두 곡선을 그린다. 큰 학습률에서는 Q의 급격한 변화가 bootstrap 목표에도 전파될 수 있다. Q만 커졌는지, 오차와 실제 반환도 함께 변했는지를 시간 순서로 읽으면 학습의 불안정성을 해석할 수 있다.
 
 Atari **Asterix-v5**에서는 Double DQN을 seed 1·2·3으로 학습한다. 세 시드의 평가 반환 평균과 표준편차를 단계 수에 대해 그린다. 과제의 점검 목표는 각 실행에서 평가 반환이 학습 중 한 번 이상 1200을 넘는 것이다. 일시적인 최고점과 전체 학습 곡선의 수준을 구분한다.
 

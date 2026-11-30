@@ -13,13 +13,17 @@ replay batch → target critic으로 y 계산 → critic 손실
 hard 또는 soft target 갱신 → 평가·기록
 ```
 
-`run_hw4.py`의 첫 TODO는 초기 `random_steps` 동안 환경에서 무작위 행동을 쓰고 그 뒤 `agent.get_action(observation)`을 쓰는 분기다. `training_starts` 이후에만 replay에서 `batch_size`개를 뽑아 tensor로 바꾸고 `agent.update`에 넘긴다. 환경의 `done`은 실제 종료, `truncated`는 시간 제한이며 둘 다 rollout은 끝내지만 target의 종료 마스크는 `done`을 쓴다. 상태가 reset된 뒤에는 이전 episode의 마지막 `next_observation`을 다음 전이의 현재 상태로 쓰지 않는다.
+`run_hw4.py`에서는 처음 `random_steps` 동안 무작위 행동을 하고, 이후에는 `agent.get_action(observation)`으로 행동을 고른다. `training_starts`부터 replay에서 `batch_size`개를 뽑아 tensor로 바꾸고 `agent.update`에 전달한다.
+
+환경의 `done`은 실제 종료, `truncated`는 시간 제한이다. 둘 다 rollout을 끝내지만 TD target의 종료 마스크에는 `done`을 쓴다. Reset 뒤의 새 전이는 초기화 함수가 돌려준 관측에서 시작한다.
 
 ## 2. Critic: bootstrap과 두 target 갱신
 
 한 전이를 $(s,a,r,s',d)$라 쓰자. $d=1$은 실제 종료, $\gamma$는 할인율이다. Online critic의 파라미터는 $\phi$, target critic의 파라미터는 $\bar\phi$, 정책은 $\pi_\theta$다. 먼저 다음 행동 $a'\sim\pi_\theta(\cdot\mid s')$를 뽑아 목표 $y=r+\gamma(1-d)Q_{\bar\phi}(s',a')$를 만든다. Critic은 이 목표를 고정하고 $(Q_\phi(s,a)-y)^2$의 batch 평균을 줄인다. 목표까지 함께 미분하면 ‘현재 예측을 고정된 목표에 맞춘다’는 TD 업데이트가 달라지므로 target은 `no_grad`에서 계산한다.
 
-Target 갱신은 두 방식 중 설정된 하나만 적용한다. Hard 갱신은 지정된 `target_update_period`마다 $\bar\phi\leftarrow\phi$, soft 갱신은 매 단계 $\bar\phi\leftarrow(1-\tau)\bar\phi+\tau\phi$다. $\tau$는 target이 새 파라미터를 반영하는 비율이므로 작을수록 목표가 천천히 움직인다. Pendulum 첫 sanity run에서 actor를 아직 보상에 맞춰 갱신하지 않으므로 높은 반환을 기대하지 않는다. 매 단계 보상이 약 $-10$으로 계속된다는 단순화 아래 $Q\approx-10/(1-0.99)=-1000$이다. 실제 episode 길이·행동·보상이 달라 로그가 약 $-700$인 것은 이 계산과 모순이 아니다.
+Target은 설정에 따라 hard 또는 soft 방식으로 갱신한다. Hard 갱신은 `target_update_period`마다 $\bar\phi\leftarrow\phi$로 복사하고, soft 갱신은 매 단계 $\bar\phi\leftarrow(1-\tau)\bar\phi+\tau\phi$로 조금씩 바꾼다. $\tau$는 새 파라미터의 반영 비율이므로 작을수록 목표가 천천히 움직인다.
+
+Pendulum의 첫 sanity run에서는 actor를 아직 보상에 맞춰 학습하지 않는다. 여기서는 반환 향상보다 critic이 예측하는 값의 크기를 본다. 매 단계 보상이 $-10$으로 계속된다면 $Q\approx-10/(1-0.99)=-1000$이다. 로그의 약 $-700$은 실제 보상과 episode 길이가 이 단순한 가정과 다르기 때문에 나올 수 있다.
 
 ## 3. 엔트로피와 actor 손실
 
@@ -69,7 +73,9 @@ def actor_loss_reparametrize(self, obs):
     return loss, self.entropy(dist).mean()
 ```
 
-여기서 $M$은 상태별 행동 표본 수다. REINFORCE에서 `log_prob`까지 `no_grad`에 넣으면 actor가 학습되지 않고, reparameterization에서 행동이나 Q를 `detach`해도 필요한 경로가 끊긴다. 두 함수가 반환한 `loss`에서 `update_actor`가 `self.temperature * entropy`를 뺀 뒤 actor optimizer를 실행한다. 이 과제의 actor는 여러 critic의 **평균**을 쓰며, 다음 절의 `min`은 target backup에 적용한다.
+여기서 $M$은 상태별 행동 표본 수다. REINFORCE는 `log_prob`를 통해, reparameterization은 행동과 Q를 통해 actor로 경사를 보낸다. 따라서 전자의 `log_prob`를 `no_grad`에 넣거나 후자의 행동·Q를 `detach`하면 학습에 필요한 경로가 끊긴다.
+
+`update_actor`는 반환된 `loss`에서 `self.temperature * entropy`를 빼고 actor optimizer를 실행한다. 이 과제의 actor는 여러 critic의 **평균**을 사용한다. 다음 절의 `min`은 critic의 target backup에 적용한다.
 
 ## 4. 두 critic의 backup이 다른 이유
 
@@ -101,7 +107,7 @@ loss.backward()
 self.critic_optimizer.step()
 ```
 
-`update`에서는 이를 `num_critic_updates`번 실행한 뒤 actor와 target을 갱신한다. Hard target을 매번 복사하거나 actor 손실에서 critic optimizer까지 실행하면 의도한 학습 순서가 바뀐다.
+`update`는 critic을 `num_critic_updates`번 학습한 뒤 actor와 target을 갱신한다. Actor 손실을 계산할 때 Q를 통과해 미분하더라도 갱신 대상은 actor다. Critic optimizer는 앞선 TD 학습에서만 실행하고, hard target은 지정된 주기에만 복사한다.
 
 ## 5. 실험과 해석의 기준
 

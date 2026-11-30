@@ -4,11 +4,15 @@
 
 ## 1. 파일과 데이터의 흐름
 
-`run_hw6.py`가 첫 반복에는 random policy로 `initial_batch_size` 이상, 이후에는 `ModelBasedAgent`로 `batch_size` 이상 전이를 모아 replay에 넣는다. 전체 버퍼의 통계로 입력 $(s,a)$와 출력 변화량 $s'-s$를 정규화한 뒤, ensemble의 **각 모델에 별도 minibatch**를 주어 학습한다. `model_based_agent.py`의 `get_loss`, `get_dynamics_predictions`, `evaluate_action_sequences`, `get_action`이 순서대로 예측 학습·한 단계 예측·행동열 평가·MPC 선택을 맡는다.
+`run_hw6.py`는 첫 반복에 random policy로 `initial_batch_size` 이상의 전이를 모은다. 이후에는 `ModelBasedAgent`로 `batch_size` 이상을 수집해 replay에 추가한다. 전체 버퍼의 통계로 입력 $(s,a)$와 변화량 $s'-s$를 정규화하고, ensemble의 **각 모델에 별도 minibatch**를 주어 학습한다.
+
+`model_based_agent.py`에서는 `get_loss`로 모델을 학습하고 `get_dynamics_predictions`로 다음 상태를 예측한다. `evaluate_action_sequences`가 이 예측을 반복해 행동열에 점수를 매기면, `get_action`이 현재 실행할 행동을 고른다.
 
 ## 2. Dynamics model의 손코딩
 
-상태 차원을 $d_s$, 행동 차원을 $d_a$, batch 크기를 $B$라 하자. $i$번째 모델 $f_i$는 정규화한 상태·행동 `[B,d_s+d_a]`를 받아 정규화된 변화량 `[B,d_s]`을 낸다. 입력을 이어 붙인 벡터를 $x=[s;a]$라 하면 $\operatorname{norm}(s,a)=(x-\mu_x)/\sigma_x$다. $\mu_x$는 입력 평균, $\sigma_x$는 작은 양수를 더해 안정화한 표준편차이며 나눗셈은 원소별이다. 변화량 $\Delta s=s'-s$의 평균과 안정화한 표준편차를 $\mu_\Delta,\sigma_\Delta$라 두면
+상태 차원을 $d_s$, 행동 차원을 $d_a$, batch 크기를 $B$라 하자. $i$번째 모델 $f_i$는 정규화한 상태·행동 `[B,d_s+d_a]`를 받아 정규화된 변화량 `[B,d_s]`을 출력한다.
+
+입력을 이어 붙인 벡터는 $x=[s;a]$, 그 정규화는 $\operatorname{norm}(s,a)=(x-\mu_x)/\sigma_x$다. $\mu_x$는 입력 평균이고, $\sigma_x$는 표준편차에 작은 양수를 더해 0으로 나누는 것을 막은 값이다. 나눗셈은 원소별로 한다. 변화량 $\Delta s=s'-s$의 평균과 같은 방식으로 안정화한 표준편차를 $\mu_\Delta,\sigma_\Delta$라 두면
 
 $$
 L_i=\frac1{B d_s}\sum_{j=1}^B\left\|f_i(\operatorname{norm}(s_j,a_j))-
@@ -42,7 +46,9 @@ return ptu.to_numpy(pred_next_obs)
 
 ## 3. 행동열 평가와 CEM
 
-후보 행동열은 `[K,H,d_a]`이다. $K$는 후보 수, $H$는 지평이다. `evaluate_action_sequences`는 각 후보를 ensemble의 $N$개 모델로 전개해 `[N,K]`의 누적 할인 보상을 만든 뒤 **모델 축 평균**을 돌려준다. 매 지평 단계에서 각 모델의 현재 상태는 독립적으로 다음 상태가 되어야 한다. 모든 모델에 같은 다음 상태를 덮어쓰면 ensemble의 불확실성 차이가 지워진다.
+후보 행동열의 모양은 `[K,H,d_a]`다. $K$는 후보 수, $H$는 계획 지평이다. `evaluate_action_sequences`는 각 후보를 ensemble의 $N$개 모델로 전개해 `[N,K]`의 누적 할인 보상을 계산하고 **모델 축으로 평균**낸다.
+
+같은 행동열을 넣어도 모델마다 다음 상태 예측은 다를 수 있다. 각 모델은 자신의 예측 상태에서 다음 단계를 이어 가야 한다. 모든 모델의 상태를 하나로 덮어쓰면 이렇게 다른 미래를 비교하는 효과가 사라진다.
 
 후보 $k$를 모델 $i$로 전개한 시점 $t$의 보상을 $\hat r_t^{i,k}$라 하면 점수는 $\hat J_k=N^{-1}\sum_{i=1}^N\sum_{t=0}^{H-1}\gamma^t\hat r_t^{i,k}$다. 평균은 **후보 축이 아니라 모델 축**으로 낸다. 같은 행동열을 서로 다른 모델이 평가한 결과를 모으는 것이다.
 
@@ -92,7 +98,7 @@ return mean[0]
 
 `axis=0`은 elite 후보를 평균하고 시점과 행동 축은 남긴다. `argpartition`의 결과가 점수순으로 정렬되어 있을 필요는 없으며 상위 $J$개 집합만 맞으면 된다. 마지막에는 최종 Gaussian의 평균 행동열에서 첫 행동을 반환한다. 그다음 실제 상태를 관측하면 후보를 다시 만들어 계획한다.
 
-계획 길이 $H$를 늘리면 먼 보상을 볼 수 있지만, 모델 오차가 더 많이 누적되고 한 번의 의사결정 계산도 늘어난다. 후보 수 $K$를 늘리면 좋은 행동열을 발견할 가능성이 커지지만, 약 $N\times K\times H$번의 모델 전개가 필요하다. 제한된 제어 시간 안에서 예측 품질과 계산량을 함께 확인해야 한다. MPC는 실제 다음 상태를 관측한 뒤 다시 계획하여 처음의 먼 예측에 끝까지 묶이지 않는다.
+계획 길이 $H$를 늘리면 먼 보상까지 고려하는 대신 모델 오차와 계산량이 늘어난다. 후보 수 $K$를 늘리면 좋은 행동열을 찾을 기회가 많아지지만, 한 번의 평가에는 약 $N\times K\times H$번의 모델 전개가 필요하다. 따라서 허용된 제어 시간 안에서 지평과 후보 수를 조절한다. MPC는 첫 행동 뒤 실제 상태에서 다시 계획해, 처음 예측한 먼 미래를 그대로 따르는 부담을 줄인다.
 
 ## 4. 실행 결과에서 답할 질문
 
