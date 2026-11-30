@@ -1,6 +1,6 @@
 # 과제 3 · DQN과 Double DQN
 
-과제 3은 Q-learning을 신경망으로 구현하고, CartPole의 상태 벡터와 Atari의 화면 입력에서 학습을 관찰한다. 핵심은 **온라인 Q망과 target Q망의 역할**, replay에서 뽑은 전이의 TD 목표, 탐색 정책, 그리고 Double DQN의 선택·평가 분리다. 실험 결과를 읽을 때는 예측 Q값, critic 오차와 실제 평가 반환을 함께 본다.
+과제 3은 replay에 저장한 전이로 Q함수를 학습하고, 그 값이 가장 큰 행동을 선택하는 DQN을 구현한다. CartPole의 상태 벡터와 Atari의 화면은 입력 형태가 다르지만 TD 목표를 만드는 원리는 같다. 이어서 Double DQN으로 행동 선택과 가치 평가를 분리하고, 그 변화가 예측 Q와 실제 반환에 어떻게 나타나는지 살펴본다.
 
 ## 먼저 확인하는 DQN T/F
 
@@ -53,16 +53,7 @@ loss = mse(q, y)
 
 `update`는 critic 한 번을 갱신하고 `step % target_update_period == 0`인 시점에 target 망을 복사한다. `get_action`은 확률 $\epsilon$의 무작위 선택과 greedy 선택을 나누며, 반환값은 환경에 넣을 **정수 행동 하나**다. Toy 실험의 `q_learning_value`는 `Q[argmax(Q)]`, `double_q_learning_value`는 `Q_prime[argmax(Q)]`다. 둘을 같은 배열로 읽으면 Double Q의 선택·평가 분리 실험이 사라진다.
 
-함수 단위로 보면 `next_qa_values`는 target 망이 출력한 `[B,m]`이다. Double DQN일 때만 online 망의 argmax로 행동을 고른다. 두 경우 모두 target 망의 해당 행동 값을 `gather`로 읽는다. `reward`, `done`, `next_q_values`가 모두 `[B]`인지 먼저 확인한다. 현재 Q 계산은 `no_grad` 밖이어야 optimizer가 작동한다.
-
-```python
-next_qa_values = self.target_critic(next_obs)
-if self.use_double_q:
-    next_action = self.critic(next_obs).argmax(dim=1)
-else:
-    next_action = next_qa_values.argmax(dim=1)
-next_q_values = next_qa_values.gather(1, next_action[:, None])[:, 0]
-```
+목표 $y_i$를 고정하면 크기 $B$인 batch의 제곱오차 기울기는 $\nabla_\theta L=\frac{2}{B}\sum_{i=1}^B(Q_\theta(s_i,a_i)-y_i)\nabla_\theta Q_\theta(s_i,a_i)$다. 예측이 목표보다 크면 낮추고, 작으면 높이는 회귀다. 그래서 현재 Q 계산은 `no_grad` 밖에 있어야 하며, target 계산에는 gradient를 연결하지 않는다. `reward`, `done`, `next_q`도 모두 `[B]`여야 전이별 값끼리 계산된다.
 
 ```python
 def update(self, obs, action, reward, next_obs, done, step):
@@ -78,7 +69,7 @@ def update(self, obs, action, reward, next_obs, done, step):
 
 연속해서 수집한 transition은 유사하다. replay buffer에서 무작위 minibatch를 뽑으면 샘플 상관을 줄이고 과거 경험을 재사용한다. 온라인 망을 매 단계 갱신하되 target 망을 주기적으로 복사하거나 소프트 갱신하면 회귀 목표가 온라인 망을 즉시 따라 움직이지 않는다. 두 장치는 서로 다른 불안정성을 해결한다.
 
-행동을 고를 때 $\epsilon$-greedy는 확률 $\epsilon$로 무작위 행동을, 나머지 확률로 $\arg\max_a Q_\theta(s,a)$를 선택한다. 행동이 $m$개라면 greedy 행동도 무작위 탐색에 포함되므로 그 행동의 전체 선택확률은 $1-\epsilon+\epsilon/m$이다. 학습 초반에는 $\epsilon$을 크게 두어 다양한 전이를 수집하고, 뒤로 갈수록 낮춰 학습한 행동을 더 자주 사용한다. 평가할 때의 탐색 설정은 학습 중의 설정과 구별해 명시한다.
+행동을 고를 때 $\epsilon$-greedy는 확률 $\epsilon$로 무작위 행동을, 나머지 확률로 $\arg\max_a Q_\theta(s,a)$를 선택한다. 행동이 $m$개이고 최대 Q의 행동이 하나라면, 그 행동도 무작위 탐색에 포함되므로 전체 선택확률은 $1-\epsilon+\epsilon/m$이다. 학습 초반에는 $\epsilon$을 크게 두어 다양한 전이를 모으고 이후 낮춘다. 평가는 학습 중 탐색 설정과 별도로 정한다.
 
 Atari 화면에서는 한 프레임이 이동 방향을 알려주지 않을 수 있다. grayscale 변환은 색 차원을 줄이고, frame skip은 몇 단계 동안 같은 행동을 유지하며, frame stack은 연속 프레임을 묶어 시간 정보를 일부 되살린다. 화면 입력과 CartPole의 낮은 차원 상태 벡터는 네트워크 입력층이 다르지만 TD 목표의 수학은 같다.
 
@@ -133,4 +124,4 @@ Atari **Asterix-v5**에서는 Double DQN을 seed 1·2·3으로 학습한다. 세
 
 <details><summary>왜 Double DQN에서도 target network가 필요한가?</summary><p>Double DQN의 target 망은 값 평가를 맡고, 온라인 망은 다음 행동을 고른다. target 망은 원래 DQN에서처럼 목표의 급격한 이동을 늦추는 역할도 계속한다. 선택·평가 분리와 목표 안정화가 동시에 작동한다.</p></details>
 
-실험 결과의 숫자와 그래프는 실제 실행에서 얻은 것을 사용한다. 개념 설명만으로는 seed별 성과, 큰 학습률의 실제 발산 여부나 네 hyperparameter 설정의 우열을 확정할 수 없다. 보고서 PDF와 코드를 한 압축 파일에 넣고, 영상과 로그는 제외한다. 과제의 압축 파일 크기 기준은 **20 MB 미만**이다.
+보고서 PDF와 코드를 한 압축 파일에 넣고, 영상과 로그는 제외한다. 과제의 압축 파일 크기 기준은 **20 MB 미만**이다.

@@ -1,10 +1,10 @@
 # 과제 4 · Soft Actor-Critic
 
-연속 행동에서는 $\max_a Q(s,a)$를 행동마다 열거할 수 없다. 이 과제는 행동을 내는 actor와 이를 평가하는 critic을 함께 학습한다. 먼저 Bellman target과 target network를 구현하고, 엔트로피 보상, REINFORCE와 reparameterization, 두 critic의 보수적 backup을 차례로 붙인다. 비교 그래프의 가로축은 **환경 단계**, 세로축은 평가 반환이다.
+연속 행동에서는 모든 후보의 Q값을 열거할 수 없으므로, actor가 행동을 만들고 critic이 그 행동의 가치를 평가한다. 이 과제는 두 망을 연결한 뒤 엔트로피 보너스, actor gradient의 두 계산법, 여러 critic의 backup을 차례로 비교한다. 핵심은 **어느 값으로 목표를 만들고 어느 경로로 gradient를 보낼 것인가**다.
 
 ## 1. 코드 구조와 한 번의 학습 순서
 
-`run_hw4.py`가 환경·replay·평가를 연결하고, `sac_agent.py`가 actor와 critic의 업데이트를 담당한다. `state_action_value_critic.py`는 DQN의 $Q(s)\in\mathbb R^m$와 달리 연속 행동 쌍 $(s,a)$를 받아 **스칼라** $Q(s,a)$를 낸다. `mlp_policy.py`는 행동분포를 만들고, `experiments/sac/*.yaml`이 실험별 설정을 고정한다.
+`run_hw4.py`가 환경·replay·평가를 연결하고, `sac_agent.py`가 actor와 critic의 업데이트를 담당한다. 이산 행동이 $m$개인 DQN은 한 상태에서 Q값 $m$개를 출력한다. 여기서는 `state_action_value_critic.py`가 연속 행동 쌍 $(s,a)$를 받아 **스칼라** $Q(s,a)$를 낸다. `mlp_policy.py`는 행동분포를 만들고, `experiments/sac/*.yaml`이 실험별 설정을 고정한다.
 
 ```text
 환경에서 (s,a,r,s',done) 수집 → replay에 저장
@@ -17,32 +17,91 @@ hard 또는 soft target 갱신 → 평가·기록
 
 ## 2. Critic: bootstrap과 두 target 갱신
 
-online critic의 파라미터를 $\phi$, target의 파라미터를 $\bar\phi$, 정책을 $\pi_\theta$, 할인율을 $\gamma$라 하자. $d_t=1$이면 실제 종료다. 다음 행동 $a'\sim\pi_\theta(\cdot\mid s')$를 뽑고 target $y=r+\gamma(1-d)Q_{\bar\phi}(s',a')$를 **gradient 없이** 계산한다. critic은 $(Q_\phi(s,a)-y)^2$의 batch 평균을 줄인다. `update_critic`은 여러 critic을 쓸 때 `[num_critics, batch]` 모양을 유지하고, `update`는 `num_critic_updates`번 반복한다.
+한 전이를 $(s,a,r,s',d)$라 쓰자. $d=1$은 실제 종료, $\gamma$는 할인율이다. Online critic의 파라미터는 $\phi$, target critic의 파라미터는 $\bar\phi$, 정책은 $\pi_\theta$다. 먼저 다음 행동 $a'\sim\pi_\theta(\cdot\mid s')$를 뽑아 목표 $y=r+\gamma(1-d)Q_{\bar\phi}(s',a')$를 만든다. Critic은 이 목표를 고정하고 $(Q_\phi(s,a)-y)^2$의 batch 평균을 줄인다. 목표까지 함께 미분하면 ‘현재 예측을 고정된 목표에 맞춘다’는 TD 업데이트가 달라지므로 target은 `no_grad`에서 계산한다.
 
 Target 갱신은 두 방식 중 설정된 하나만 적용한다. Hard 갱신은 지정된 `target_update_period`마다 $\bar\phi\leftarrow\phi$, soft 갱신은 매 단계 $\bar\phi\leftarrow(1-\tau)\bar\phi+\tau\phi$다. $\tau$는 target이 새 파라미터를 반영하는 비율이므로 작을수록 목표가 천천히 움직인다. Pendulum 첫 sanity run에서 actor를 아직 보상에 맞춰 갱신하지 않으므로 높은 반환을 기대하지 않는다. 매 단계 보상이 약 $-10$으로 계속된다는 단순화 아래 $Q\approx-10/(1-0.99)=-1000$이다. 실제 episode 길이·행동·보상이 달라 로그가 약 $-700$인 것은 이 계산과 모순이 아니다.
 
 ## 3. 엔트로피와 actor 손실
 
-엔트로피는 $\mathcal H(\pi(\cdot\mid s))=\mathbb E_{a\sim\pi}[-\log\pi(a\mid s)]$다. `entropy`는 한 행동 표본으로 $-\log\pi(\hat a\mid s)$를 추정해 **상태마다 하나의 값** `[B]`을 내야 한다. 행동 차원이 여러 개면 각 차원의 로그밀도를 합친다.
+정책 엔트로피는 $\mathcal H(\pi(\cdot\mid s))=\mathbb E_{a\sim\pi}[-\log\pi(a\mid s)]$다. 엔트로피 계수를 $\alpha\ge0$라 하면 actor는 replay의 상태에서 $\mathbb E_a[Q_\phi(s,a)]+\alpha\mathcal H(\pi(\cdot\mid s))$를 높인다. 코드의 `temperature`가 $\alpha$에 해당한다. 다음 상태에서도 같은 보너스를 받을 것으로 평가하는 soft target은
 
-Actor의 엔트로피를 미분할 때는 `rsample`로 재매개화한 표본을 쓴다. `update_critic`의 target 계산은 `no_grad` 안에서 한다. `use_entropy_bonus`와 `backup_entropy`가 켜진 경우 target의 다음 가치에 $\beta\mathcal H(\pi(\cdot\mid s'))$를 더한다. $\beta$는 엔트로피 보너스의 가중치다.
+$$
+y=r+\gamma(1-d)\left[Q_{\bar\phi}(s',a')-\alpha\log\pi_\theta(a'\mid s')\right]
+$$
 
-Pendulum 두 번째 sanity run은 보상 극대화 전의 엔트로피 학습을 확인한다. 행동 구간 $[-1,1]$의 균등분포 엔트로피는 $\log2\approx0.69$다.
+이다. 엔트로피의 한 표본 추정값이 $-\log\pi$이므로 Q에는 이 값을 **더하고**, 최소화할 actor 손실에서는 뺀다. 두 위치의 부호를 별개로 외울 필요가 없다.
 
-`actor_loss_reinforce`는 상태별로 `num_actor_samples`개 행동을 **sample**하고, critic의 Q를 actor 쪽으로 역전파하지 않은 채 `-mean(log_prob * Q)`를 최소화한다. 표본 수를 늘리면 같은 상태에서의 gradient 잡음을 줄일 수 있지만 critic 평가 비용도 늘어난다. `actor_loss_reparametrize`는 **rsample**로 행동을 만들고 $-\mathbb E[Q_\phi(s,a_\theta)]$를 최소화한다. 이때 Q의 행동 미분이 actor까지 이어져야 하므로 action을 detach하면 안 된다. 두 방식 모두 엔트로피 보너스를 쓰면 actor 손실에서 $\beta\mathcal H$를 뺀다.
+### 분포와 배열 모양
+
+Batch 크기를 $B$, 행동 차원을 $d_a$라 하면 행동은 `[B,d_a]`, 로그밀도와 엔트로피는 `[B]`다. 과제 1·2의 `Normal`과 달리 이 과제의 분포는 `Independent(..., 1)`로 행동 차원을 이미 묶는다. 따라서 `log_prob` 뒤에서 다시 `sum(-1)`하면 batch까지 합쳐 버린다. [PyTorch 분포 문서](https://docs.pytorch.org/docs/stable/distributions.html#torch.distributions.independent.Independent)
 
 ```python
-# 개념상 actor 손실: 실제 분포의 log_prob 모양을 확인한다.
-reinforce_loss = -(log_prob * q_detached).mean()
-pathwise_loss = -critic(obs, action_from_rsample).mean()
-actor_loss = reward_loss - beta * entropy.mean()
+def entropy(self, action_distribution):
+    action = action_distribution.rsample()    # [B, d_a]
+    return -action_distribution.log_prob(action)  # [B]
 ```
 
-`mlp_policy.py`의 tanh 변환 분포를 쓰면 `log_prob`는 단순 Gaussian 밀도가 아니다. 변환의 Jacobian 보정이 포함된 **실제 행동분포의 로그밀도**를 사용한다. 이 과제의 `temperature`를 SAC 문헌의 엔트로피 계수 $\alpha$로 쓰는 경우가 있지만, 뒤의 두 critic 실험과 구분해 표기한다.
+`rsample`은 정책 파라미터에서 표본까지 미분 경로를 유지한다. 이 함수는 actor의 엔트로피 학습에도 쓰이므로 그 경로가 필요하다. 반면 critic target 안에서는 전체를 `no_grad`로 감싼다. Pendulum의 엔트로피 학습 실험에서는 구간 $[-1,1]$의 균등분포 값 $\log2\approx0.69$를 기준으로 본다.
+
+<details><summary>tanh로 행동을 제한하면 로그밀도는 어떻게 달라질까?</summary><p>변환 전 Gaussian 표본을 $u$, 실제 행동을 $a=\tanh u$라 하자. 변수변환 공식으로 $\log\pi(a\mid s)=\log p_U(u\mid s)-\sum_j\log(1-a_j^2)$다. $p_U$는 변환 전 밀도, $j$는 행동 차원이며 $da_j/du_j=1-a_j^2$가 보정항을 만든다. 스타터의 `TanhTransform`이 이 계산을 맡는다. Gaussian 로그밀도만 사용하면 실제 행동분포와 다른 엔트로피를 최적화하게 된다.</p></details>
+
+### 같은 actor 목적을 미분하는 두 경로
+
+상태 $s$와 critic을 고정하고 $F(\theta;s)=\mathbb E_{a\sim\pi_\theta}[Q_\phi(s,a)]$를 미분하자. REINFORCE는 $\nabla_\theta F=\mathbb E_a[Q_\phi(s,a)\nabla_\theta\log\pi_\theta(a\mid s)]$를 쓴다. 표본 행동과 Q는 고정한 채 로그밀도만 미분한다.
+
+Reparameterization은 $\theta$와 독립인 잡음 $\xi$에서 $a=f_\theta(s,\xi)$를 만든다. Gaussian에서는 각 성분이 독립인 표준정규 잡음 $\xi$에 평균 $\mu_\theta(s)$와 표준편차 $\sigma_\theta(s)$를 적용해 $f_\theta=\mu_\theta+\sigma_\theta\odot\xi$로 쓴다. $\odot$는 원소별 곱이다. 미분과 기대값을 교환할 수 있으면 $\nabla_\theta F=\mathbb E_\xi[\nabla_\theta Q_\phi(s,f_\theta(s,\xi))]$다. 이번에는 **Q의 행동 미분을 거쳐 actor까지** 경사가 이어져야 한다.
+
+```python
+def actor_loss_reinforce(self, obs):
+    dist = self.actor(obs)
+    with torch.no_grad():
+        action = dist.sample((self.num_actor_samples,))  # [M, B, d_a]
+        repeated_obs = obs[None].expand(self.num_actor_samples, -1, -1)
+        q = self.critic(repeated_obs, action).mean(dim=0)  # [M, B]
+    logp = dist.log_prob(action)                         # [M, B]
+    loss = -(logp * q).mean()
+    return loss, self.entropy(dist).mean()
+
+def actor_loss_reparametrize(self, obs):
+    dist = self.actor(obs)
+    action = dist.rsample()                              # [B, d_a]
+    loss = -self.critic(obs, action).mean()
+    return loss, self.entropy(dist).mean()
+```
+
+여기서 $M$은 상태별 행동 표본 수다. REINFORCE에서 `log_prob`까지 `no_grad`에 넣으면 actor가 학습되지 않고, reparameterization에서 행동이나 Q를 `detach`해도 필요한 경로가 끊긴다. 두 함수가 반환한 `loss`에서 `update_actor`가 `self.temperature * entropy`를 뺀 뒤 actor optimizer를 실행한다. 이 과제의 actor는 여러 critic의 **평균**을 쓰며, 다음 절의 `min`은 target backup에 적용한다.
 
 ## 4. 두 critic의 backup이 다른 이유
 
-`q_backup_strategy`에는 `[2,B]`의 target Q가 들어온다. `doubleq`는 두 줄을 서로 바꿔 A의 목표에 B를, B의 목표에 A를 쓴다. `min`은 두 값의 원소별 최솟값을 구해 **두 critic의 목표 모두**에 복사한다. 전자는 선택·평가를 나누는 Double DQN 식과 동일한 코드가 아니고, 후자는 낙관적 오차를 억제하는 clipped double Q다. `[B]`로 줄어든 min 결과를 다시 `[2,B]`로 확장하지 않으면 손실의 축이 어긋난다.
+`q_backup_strategy`에는 `[2,B]`의 target Q가 들어온다. `doubleq`는 두 행을 바꿔 각 critic이 상대 critic의 예측을 목표로 쓰게 한다. `min`은 표본별로 작은 값을 골라 두 critic 모두의 목표로 쓴다. 같은 표본의 예측이 8과 3이면 전자의 목표 입력은 3과 8, 후자는 3과 3이다. 두 망의 역할을 바꾸는 방식과 낙관적인 예측을 억제하는 방식의 차이다.
+
+```python
+if self.target_critic_backup_type == "doubleq":
+    next_qs = next_qs.flip(0)                   # [2, B]
+elif self.target_critic_backup_type == "min":
+    next_qs = next_qs.min(dim=0).values          # [B]
+if next_qs.ndim == 1:
+    next_qs = next_qs[None].expand(self.num_critic_networks, -1)
+```
+
+이제 critic 업데이트를 연결할 수 있다. 아래 `next_qs`와 `target`은 `[C,B]`이며 $C$는 critic 수다. 보상과 종료 마스크의 앞에 축을 하나 더해 모든 critic에 같은 전이를 적용한다. 엔트로피는 별도 표본으로 추정해도 같은 기대 목표를 주며, 스타터는 `self.entropy`를 재사용한다.
+
+```python
+with torch.no_grad():
+    dist = self.actor(next_obs)
+    next_action = dist.sample()
+    next_qs = self.q_backup_strategy(self.target_critic(next_obs, next_action))
+    if self.use_entropy_bonus and self.backup_entropy:
+        next_qs = next_qs + self.temperature * self.entropy(dist)[None]
+    target = reward[None] + self.discount * (1 - done.float()[None]) * next_qs
+q = self.critic(obs, action)
+loss = self.critic_loss(q, target)
+self.critic_optimizer.zero_grad()
+loss.backward()
+self.critic_optimizer.step()
+```
+
+`update`에서는 이를 `num_critic_updates`번 실행한 뒤 actor와 target을 갱신한다. Hard target을 매번 복사하거나 actor 손실에서 critic optimizer까지 실행하면 의도한 학습 순서가 바뀐다.
 
 ## 5. 실험과 해석의 기준
 

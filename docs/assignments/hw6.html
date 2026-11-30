@@ -2,21 +2,69 @@
 <h2>1. 파일과 데이터의 흐름</h2>
 <p><code>run_hw6.py</code>가 첫 반복에는 random policy로 <code>initial_batch_size</code> 이상, 이후에는 <code>ModelBasedAgent</code>로 <code>batch_size</code> 이상 전이를 모아 replay에 넣는다. 전체 버퍼의 통계로 입력 <span class="math-inline">\((s,a)\)</span>와 출력 변화량 <span class="math-inline">\(s&#39;-s\)</span>를 정규화한 뒤, ensemble의 <strong>각 모델에 별도 minibatch</strong>를 주어 학습한다. <code>model_based_agent.py</code>의 <code>get_loss</code>, <code>get_dynamics_predictions</code>, <code>evaluate_action_sequences</code>, <code>get_action</code>이 순서대로 예측 학습·한 단계 예측·행동열 평가·MPC 선택을 맡는다.</p>
 <h2>2. Dynamics model의 손코딩</h2>
-<p>상태 차원을 <span class="math-inline">\(d_s\)</span>, 행동 차원을 <span class="math-inline">\(d_a\)</span>라 하면 모델 <span class="math-inline">\(f_i\)</span>는 정규화한 <code>[B,d_s+d_a]</code>를 받아 <strong>정규화된 상태 변화량</strong> <code>[B,d_s]</code>을 낸다. <span class="math-inline">\(\Delta s=s&#39;-s\)</span>의 평균·표준편차를 <span class="math-inline">\(\mu_\Delta,\sigma_\Delta\)</span>라 할 때 손실과 예측 복원은 다음과 같다.</p>
-<div class="equation">\[L_i=\frac1B\sum_{j=1}^B\left\|f_i(\operatorname{norm}(s_j,a_j))-
+<p>상태 차원을 <span class="math-inline">\(d_s\)</span>, 행동 차원을 <span class="math-inline">\(d_a\)</span>, batch 크기를 <span class="math-inline">\(B\)</span>라 하자. <span class="math-inline">\(i\)</span>번째 모델 <span class="math-inline">\(f_i\)</span>는 정규화한 상태·행동 <code>[B,d_s+d_a]</code>를 받아 정규화된 변화량 <code>[B,d_s]</code>을 낸다. 입력을 이어 붙인 벡터를 <span class="math-inline">\(x=[s;a]\)</span>라 하면 <span class="math-inline">\(\operatorname{norm}(s,a)=(x-\mu_x)/\sigma_x\)</span>다. <span class="math-inline">\(\mu_x\)</span>는 입력 평균, <span class="math-inline">\(\sigma_x\)</span>는 작은 양수를 더해 안정화한 표준편차이며 나눗셈은 원소별이다. 변화량 <span class="math-inline">\(\Delta s=s&#39;-s\)</span>의 평균과 안정화한 표준편차를 <span class="math-inline">\(\mu_\Delta,\sigma_\Delta\)</span>라 두면</p>
+<div class="equation">\[L_i=\frac1{B d_s}\sum_{j=1}^B\left\|f_i(\operatorname{norm}(s_j,a_j))-
 \frac{s&#39;_j-s_j-\mu_\Delta}{\sigma_\Delta}\right\|_2^2,
-\qquad \hat s&#39;=s+\sigma_\Delta f_i(\operatorname{norm}(s,a))+\mu_\Delta.\]</div>
-<p><code>get_loss</code>는 <strong>정규화된 목표</strong>와 예측의 MSE를 줄이고, <code>get_dynamics_predictions</code>는 반드시 역정규화 후 현재 상태에 더한다. 표준편차에 작은 양수를 더한 스타터 통계는 0으로 나누는 것을 막는다. 전체 버퍼 통계는 매 수집 반복 뒤 갱신되므로 모델 학습에 쓰는 정규화 기준과 계획 때 쓰는 기준이 같아야 한다. 이 과제에서는 reward model을 학습하지 않고 환경이 제공하는 <code>get_reward</code>로 예측한 다음 상태와 행동의 보상을 계산한다.</p>
+\qquad \hat s&#39;=s+\sigma_\Delta\odot f_i(\operatorname{norm}(s,a))+\mu_\Delta.\]</div>
+<p>로 학습하고 다음 상태를 복원한다. <span class="math-inline">\(j\)</span>는 batch의 표본 인덱스, <span class="math-inline">\(\odot\)</span>는 원소별 곱이다. <code>MSELoss</code>는 batch와 상태 차원의 모든 원소를 평균하므로 분모는 <span class="math-inline">\(B d_s\)</span>다. <code>get_loss</code>에서 NumPy 입력을 tensor로 바꾼 뒤의 계산은 다음과 같다.</p>
+<pre><code class="language-python">obs_acs = torch.cat([obs, acs], dim=-1)
+x = (obs_acs - self.obs_acs_mean) / self.obs_acs_std
+target = (next_obs - obs - self.obs_delta_mean) / self.obs_delta_std
+prediction = self.dynamics_models[i](x)
+loss = self.loss_fn(prediction, target)
+self.optimizer.zero_grad()
+loss.backward()
+self.optimizer.step()
+</code></pre>
+<p>예측 함수에서는 같은 입력 정규화를 적용한 뒤 출력의 단위를 되돌린다. <code>x</code>를 위와 같이 만들고, 아래 계산은 <code>no_grad</code> 안에서 수행한다.</p>
+<pre><code class="language-python">normalized_delta = self.dynamics_models[i](x)
+delta = normalized_delta * self.obs_delta_std + self.obs_delta_mean
+pred_next_obs = obs + delta
+return ptu.to_numpy(pred_next_obs)
+</code></pre>
+<p>예를 들어 한 상태 성분이 1.4이고 변화량 평균이 0.1, 표준편차가 0.2, 모델 출력이 1.5라면 다음 상태 예측은 <span class="math-inline">\(1.4+(0.2\times1.5+0.1)=1.8\)</span>이다. 모델 출력 1.5 자체를 다음 상태로 쓰면 단위가 맞지 않는다. 버퍼를 갱신한 뒤에는 학습과 계획에서 같은 정규화 통계를 사용해야 한다. 보상은 별도 모델 대신 환경의 <code>get_reward</code>로 계산한다.</p>
 <h2>3. 행동열 평가와 CEM</h2>
 <p>후보 행동열은 <code>[K,H,d_a]</code>이다. <span class="math-inline">\(K\)</span>는 후보 수, <span class="math-inline">\(H\)</span>는 지평이다. <code>evaluate_action_sequences</code>는 각 후보를 ensemble의 <span class="math-inline">\(N\)</span>개 모델로 전개해 <code>[N,K]</code>의 누적 할인 보상을 만든 뒤 <strong>모델 축 평균</strong>을 돌려준다. 매 지평 단계에서 각 모델의 현재 상태는 독립적으로 다음 상태가 되어야 한다. 모든 모델에 같은 다음 상태를 덮어쓰면 ensemble의 불확실성 차이가 지워진다.</p>
-<pre><code class="language-text">후보 K개 × 모델 N개를 현재 상태에서 시작
-for t = 0,...,H-1:
-    각 모델로 다음 상태 [N,K,d_s] 예측
-    환경 reward를 [N,K]로 계산
-    score += gamma**t * reward
-return score.mean(axis=모델)
+<p>후보 <span class="math-inline">\(k\)</span>를 모델 <span class="math-inline">\(i\)</span>로 전개한 시점 <span class="math-inline">\(t\)</span>의 보상을 <span class="math-inline">\(\hat r_t^{i,k}\)</span>라 하면 점수는 <span class="math-inline">\(\hat J_k=N^{-1}\sum_{i=1}^N\sum_{t=0}^{H-1}\gamma^t\hat r_t^{i,k}\)</span>다. 평균은 <strong>후보 축이 아니라 모델 축</strong>으로 낸다. 같은 행동열을 서로 다른 모델이 평가한 결과를 모으는 것이다.</p>
+<pre><code class="language-python">N, K = self.ensemble_size, self.mpc_num_action_sequences
+states = np.tile(obs, (N, K, 1))                  # [N, K, d_s]
+scores = np.zeros((N, K), dtype=np.float32)
+for t in range(action_sequences.shape[1]):
+    actions = action_sequences[:, t, :]          # [K, d_a]
+    next_states = np.stack([
+        self.get_dynamics_predictions(i, states[i], actions)
+        for i in range(N)
+    ], axis=0)
+    flat_states = next_states.reshape(N * K, -1)
+    flat_actions = np.repeat(actions[None], N, axis=0).reshape(N * K, -1)
+    rewards, _, _ = self.env.get_reward(flat_states, flat_actions)
+    scores += self.discount ** t * rewards.reshape(N, K)
+    states = next_states
+return scores.mean(axis=0)                       # [K]
 </code></pre>
-<p>Random shooting은 균등하게 뽑은 <span class="math-inline">\(K\)</span>개 행동열 중 예측 점수가 가장 높은 것의 첫 행동을 쓴다. CEM은 후보 점수 상위 <span class="math-inline">\(J\)</span>개 elite의 <strong>각 시점·행동 차원별</strong> 평균과 표준편차를 계산해 새 대각 Gaussian에서 다시 <span class="math-inline">\(K\)</span>개를 뽑는 과정을 <span class="math-inline">\(M\)</span>번 반복한다. 샘플 행동은 환경 범위로 제한한다. 마지막에는 최종 평균 행동열의 <strong>첫 행동</strong>을 실행한다. <code>cem_alpha</code>를 평균·표준편차 갱신의 혼합비로 쓰는 구현에서는 새 통계가 이전 통계와 섞이며, 제공된 CEM 설정은 1이다. <code>np.argpartition</code>의 상위 인덱스 축과 elite 모양 <code>[J,H,d_a]</code>을 확인하자.</p>
+<p>Random shooting은 균등하게 뽑은 <span class="math-inline">\(K\)</span>개 행동열 중 최고 점수의 첫 행동을 쓴다. CEM은 상위 <span class="math-inline">\(J\)</span>개 elite로 후보 분포를 좁힌다. Elite 행동열을 <span class="math-inline">\(A^{(1)},\ldots,A^{(J)}\)</span>라 하면 각 시점·행동 성분에서 <span class="math-inline">\(\mu=J^{-1}\sum_jA^{(j)}\)</span>, <span class="math-inline">\(\sigma^2=J^{-1}\sum_j(A^{(j)}-\mu)^2\)</span>를 계산한다. 이 평균과 분산은 elite에 Gaussian을 최대우도로 맞춘 값이다. 대각 Gaussian을 쓰므로 시점이나 관절 사이의 공분산은 추정하지 않는다.</p>
+<p><code>get_action</code>에서 처음 만든 균등 후보 <code>action_sequences</code>를 아래 반복에 넣는다. <code>cem_alpha</code>는 새 통계의 반영 비율이며 제공된 설정은 1이다. 첫 반복에는 이전 Gaussian이 없으므로 elite 통계로 초기화한다.</p>
+<pre><code class="language-python">mean, std = None, None
+for _ in range(self.cem_num_iters):
+    scores = self.evaluate_action_sequences(obs, action_sequences)
+    J = self.cem_num_elites
+    elite_idx = np.argpartition(scores, -J)[-J:]
+    elites = action_sequences[elite_idx]         # [J, H, d_a]
+    new_mean = elites.mean(axis=0)               # [H, d_a]
+    new_std = elites.std(axis=0)
+    if mean is None:
+        mean, std = new_mean, new_std
+    else:
+        alpha = self.cem_alpha
+        mean = (1 - alpha) * mean + alpha * new_mean
+        std = (1 - alpha) * std + alpha * new_std
+    action_sequences = np.random.normal(mean, std, size=action_sequences.shape)
+    action_sequences = np.clip(action_sequences,
+                               self.env.action_space.low,
+                               self.env.action_space.high)
+return mean[0]
+</code></pre>
+<p><code>axis=0</code>은 elite 후보를 평균하고 시점과 행동 축은 남긴다. <code>argpartition</code>의 결과가 점수순으로 정렬되어 있을 필요는 없으며 상위 <span class="math-inline">\(J\)</span>개 집합만 맞으면 된다. 마지막에는 최종 Gaussian의 평균 행동열에서 첫 행동을 반환한다. 그다음 실제 상태를 관측하면 후보를 다시 만들어 계획한다.</p>
 <p>계획 길이 <span class="math-inline">\(H\)</span>를 늘리면 먼 보상을 볼 수 있지만, 모델 오차가 더 많이 누적되고 한 번의 의사결정 계산도 늘어난다. 후보 수 <span class="math-inline">\(K\)</span>를 늘리면 좋은 행동열을 발견할 가능성이 커지지만, 약 <span class="math-inline">\(N\times K\times H\)</span>번의 모델 전개가 필요하다. 제한된 제어 시간 안에서 예측 품질과 계산량을 함께 확인해야 한다. MPC는 실제 다음 상태를 관측한 뒤 다시 계획하여 처음의 먼 예측에 끝까지 묶이지 않는다.</p>
 <h2>4. 실행 결과에서 답할 질문</h2>
 <ol>

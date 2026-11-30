@@ -8,30 +8,89 @@
 
 ## 2. Dynamics model의 손코딩
 
-상태 차원을 $d_s$, 행동 차원을 $d_a$라 하면 모델 $f_i$는 정규화한 `[B,d_s+d_a]`를 받아 **정규화된 상태 변화량** `[B,d_s]`을 낸다. $\Delta s=s'-s$의 평균·표준편차를 $\mu_\Delta,\sigma_\Delta$라 할 때 손실과 예측 복원은 다음과 같다.
+상태 차원을 $d_s$, 행동 차원을 $d_a$, batch 크기를 $B$라 하자. $i$번째 모델 $f_i$는 정규화한 상태·행동 `[B,d_s+d_a]`를 받아 정규화된 변화량 `[B,d_s]`을 낸다. 입력을 이어 붙인 벡터를 $x=[s;a]$라 하면 $\operatorname{norm}(s,a)=(x-\mu_x)/\sigma_x$다. $\mu_x$는 입력 평균, $\sigma_x$는 작은 양수를 더해 안정화한 표준편차이며 나눗셈은 원소별이다. 변화량 $\Delta s=s'-s$의 평균과 안정화한 표준편차를 $\mu_\Delta,\sigma_\Delta$라 두면
 
 $$
-L_i=\frac1B\sum_{j=1}^B\left\|f_i(\operatorname{norm}(s_j,a_j))-
+L_i=\frac1{B d_s}\sum_{j=1}^B\left\|f_i(\operatorname{norm}(s_j,a_j))-
 \frac{s'_j-s_j-\mu_\Delta}{\sigma_\Delta}\right\|_2^2,
-\qquad \hat s'=s+\sigma_\Delta f_i(\operatorname{norm}(s,a))+\mu_\Delta.
+\qquad \hat s'=s+\sigma_\Delta\odot f_i(\operatorname{norm}(s,a))+\mu_\Delta.
 $$
 
-`get_loss`는 **정규화된 목표**와 예측의 MSE를 줄이고, `get_dynamics_predictions`는 반드시 역정규화 후 현재 상태에 더한다. 표준편차에 작은 양수를 더한 스타터 통계는 0으로 나누는 것을 막는다. 전체 버퍼 통계는 매 수집 반복 뒤 갱신되므로 모델 학습에 쓰는 정규화 기준과 계획 때 쓰는 기준이 같아야 한다. 이 과제에서는 reward model을 학습하지 않고 환경이 제공하는 `get_reward`로 예측한 다음 상태와 행동의 보상을 계산한다.
+로 학습하고 다음 상태를 복원한다. $j$는 batch의 표본 인덱스, $\odot$는 원소별 곱이다. `MSELoss`는 batch와 상태 차원의 모든 원소를 평균하므로 분모는 $B d_s$다. `get_loss`에서 NumPy 입력을 tensor로 바꾼 뒤의 계산은 다음과 같다.
+
+```python
+obs_acs = torch.cat([obs, acs], dim=-1)
+x = (obs_acs - self.obs_acs_mean) / self.obs_acs_std
+target = (next_obs - obs - self.obs_delta_mean) / self.obs_delta_std
+prediction = self.dynamics_models[i](x)
+loss = self.loss_fn(prediction, target)
+self.optimizer.zero_grad()
+loss.backward()
+self.optimizer.step()
+```
+
+예측 함수에서는 같은 입력 정규화를 적용한 뒤 출력의 단위를 되돌린다. `x`를 위와 같이 만들고, 아래 계산은 `no_grad` 안에서 수행한다.
+
+```python
+normalized_delta = self.dynamics_models[i](x)
+delta = normalized_delta * self.obs_delta_std + self.obs_delta_mean
+pred_next_obs = obs + delta
+return ptu.to_numpy(pred_next_obs)
+```
+
+예를 들어 한 상태 성분이 1.4이고 변화량 평균이 0.1, 표준편차가 0.2, 모델 출력이 1.5라면 다음 상태 예측은 $1.4+(0.2\times1.5+0.1)=1.8$이다. 모델 출력 1.5 자체를 다음 상태로 쓰면 단위가 맞지 않는다. 버퍼를 갱신한 뒤에는 학습과 계획에서 같은 정규화 통계를 사용해야 한다. 보상은 별도 모델 대신 환경의 `get_reward`로 계산한다.
 
 ## 3. 행동열 평가와 CEM
 
 후보 행동열은 `[K,H,d_a]`이다. $K$는 후보 수, $H$는 지평이다. `evaluate_action_sequences`는 각 후보를 ensemble의 $N$개 모델로 전개해 `[N,K]`의 누적 할인 보상을 만든 뒤 **모델 축 평균**을 돌려준다. 매 지평 단계에서 각 모델의 현재 상태는 독립적으로 다음 상태가 되어야 한다. 모든 모델에 같은 다음 상태를 덮어쓰면 ensemble의 불확실성 차이가 지워진다.
 
-```text
-후보 K개 × 모델 N개를 현재 상태에서 시작
-for t = 0,...,H-1:
-    각 모델로 다음 상태 [N,K,d_s] 예측
-    환경 reward를 [N,K]로 계산
-    score += gamma**t * reward
-return score.mean(axis=모델)
+후보 $k$를 모델 $i$로 전개한 시점 $t$의 보상을 $\hat r_t^{i,k}$라 하면 점수는 $\hat J_k=N^{-1}\sum_{i=1}^N\sum_{t=0}^{H-1}\gamma^t\hat r_t^{i,k}$다. 평균은 **후보 축이 아니라 모델 축**으로 낸다. 같은 행동열을 서로 다른 모델이 평가한 결과를 모으는 것이다.
+
+```python
+N, K = self.ensemble_size, self.mpc_num_action_sequences
+states = np.tile(obs, (N, K, 1))                  # [N, K, d_s]
+scores = np.zeros((N, K), dtype=np.float32)
+for t in range(action_sequences.shape[1]):
+    actions = action_sequences[:, t, :]          # [K, d_a]
+    next_states = np.stack([
+        self.get_dynamics_predictions(i, states[i], actions)
+        for i in range(N)
+    ], axis=0)
+    flat_states = next_states.reshape(N * K, -1)
+    flat_actions = np.repeat(actions[None], N, axis=0).reshape(N * K, -1)
+    rewards, _, _ = self.env.get_reward(flat_states, flat_actions)
+    scores += self.discount ** t * rewards.reshape(N, K)
+    states = next_states
+return scores.mean(axis=0)                       # [K]
 ```
 
-Random shooting은 균등하게 뽑은 $K$개 행동열 중 예측 점수가 가장 높은 것의 첫 행동을 쓴다. CEM은 후보 점수 상위 $J$개 elite의 **각 시점·행동 차원별** 평균과 표준편차를 계산해 새 대각 Gaussian에서 다시 $K$개를 뽑는 과정을 $M$번 반복한다. 샘플 행동은 환경 범위로 제한한다. 마지막에는 최종 평균 행동열의 **첫 행동**을 실행한다. `cem_alpha`를 평균·표준편차 갱신의 혼합비로 쓰는 구현에서는 새 통계가 이전 통계와 섞이며, 제공된 CEM 설정은 1이다. `np.argpartition`의 상위 인덱스 축과 elite 모양 `[J,H,d_a]`을 확인하자.
+Random shooting은 균등하게 뽑은 $K$개 행동열 중 최고 점수의 첫 행동을 쓴다. CEM은 상위 $J$개 elite로 후보 분포를 좁힌다. Elite 행동열을 $A^{(1)},\ldots,A^{(J)}$라 하면 각 시점·행동 성분에서 $\mu=J^{-1}\sum_jA^{(j)}$, $\sigma^2=J^{-1}\sum_j(A^{(j)}-\mu)^2$를 계산한다. 이 평균과 분산은 elite에 Gaussian을 최대우도로 맞춘 값이다. 대각 Gaussian을 쓰므로 시점이나 관절 사이의 공분산은 추정하지 않는다.
+
+`get_action`에서 처음 만든 균등 후보 `action_sequences`를 아래 반복에 넣는다. `cem_alpha`는 새 통계의 반영 비율이며 제공된 설정은 1이다. 첫 반복에는 이전 Gaussian이 없으므로 elite 통계로 초기화한다.
+
+```python
+mean, std = None, None
+for _ in range(self.cem_num_iters):
+    scores = self.evaluate_action_sequences(obs, action_sequences)
+    J = self.cem_num_elites
+    elite_idx = np.argpartition(scores, -J)[-J:]
+    elites = action_sequences[elite_idx]         # [J, H, d_a]
+    new_mean = elites.mean(axis=0)               # [H, d_a]
+    new_std = elites.std(axis=0)
+    if mean is None:
+        mean, std = new_mean, new_std
+    else:
+        alpha = self.cem_alpha
+        mean = (1 - alpha) * mean + alpha * new_mean
+        std = (1 - alpha) * std + alpha * new_std
+    action_sequences = np.random.normal(mean, std, size=action_sequences.shape)
+    action_sequences = np.clip(action_sequences,
+                               self.env.action_space.low,
+                               self.env.action_space.high)
+return mean[0]
+```
+
+`axis=0`은 elite 후보를 평균하고 시점과 행동 축은 남긴다. `argpartition`의 결과가 점수순으로 정렬되어 있을 필요는 없으며 상위 $J$개 집합만 맞으면 된다. 마지막에는 최종 Gaussian의 평균 행동열에서 첫 행동을 반환한다. 그다음 실제 상태를 관측하면 후보를 다시 만들어 계획한다.
 
 계획 길이 $H$를 늘리면 먼 보상을 볼 수 있지만, 모델 오차가 더 많이 누적되고 한 번의 의사결정 계산도 늘어난다. 후보 수 $K$를 늘리면 좋은 행동열을 발견할 가능성이 커지지만, 약 $N\times K\times H$번의 모델 전개가 필요하다. 제한된 제어 시간 안에서 예측 품질과 계산량을 함께 확인해야 한다. MPC는 실제 다음 상태를 관측한 뒤 다시 계획하여 처음의 먼 예측에 끝까지 묶이지 않는다.
 

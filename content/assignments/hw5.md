@@ -1,6 +1,6 @@
 # 과제 5 · Offline RL과 CQL
 
-새로운 환경 데이터를 모을 수 없을 때는 기록되지 않은 행동의 가치를 직접 검증하기 어렵다. 이 과제는 Pointmass의 고정 데이터에서 DQN식 TD 손실에 CQL의 보수적 항을 더한다. 핵심은 **데이터 행동의 Q와 전체 행동의 Q를 같은 상태에서 비교**하는 코드 한 부분과, 데이터의 질뿐 아니라 행동 coverage가 결과를 바꾸는 이유다.
+고정 데이터에서 Q-learning을 하면, 한 번도 기록되지 않은 행동에 높은 Q가 붙어도 그 결과를 새로 확인할 수 없다. 이 과제는 Pointmass의 TD 손실에 CQL 벌점을 더해 이런 낙관을 억제한다. 좋은 행동을 많이 담은 Expert 데이터와 여러 행동을 넓게 담은 Random 데이터를 비교하며, 성과와 coverage가 서로 다른 정보라는 점을 살펴본다.
 
 ## 1. 환경·데이터·코드의 연결
 
@@ -8,7 +8,7 @@ Pointmass 관측은 위치 $(y,x)$이고 행동은 정지·왼쪽·오른쪽·�
 
 ## 2. CQL 손실을 코드로 읽기
 
-데이터 $\mathcal D$의 한 전이를 $(s,a,r,s',d)$, 할인율을 $\gamma$, 보수성 강도를 $\alpha\ge0$라 하자. 이산 행동 CQL의 손실은 다음 두 항의 합이다.
+데이터 $\mathcal D$의 한 전이를 $(s,a,r,s',d)$라 하자. $d=1$은 실제 종료, $\gamma$는 할인율, $\alpha\ge0$는 보수성 강도다. Online Q망의 파라미터를 $\theta$, 목표 계산에 쓰는 target 망의 파라미터를 $\bar\theta$라 하면 이산 행동 CQL의 손실은 다음과 같다. $b$는 가능한 행동을 순회하는 인덱스다.
 
 $$
 \begin{aligned}
@@ -32,6 +32,22 @@ loss = dqn_loss + self.cql_alpha * cql_loss
 `logsumexp`를 전체 batch와 행동 축에 한꺼번에 적용하거나, 기록 행동의 Q 대신 다음 상태 Q를 빼면 목적식이 달라진다. `cql_loss`는 로그의 `CQL Loss`, `q_t_logsumexp`와 `q_t_values`는 각각 `OOD q-values`와 `Data q-values`의 계산에도 쓰인다. 다만 `OOD q-values` 로그는 **진짜 데이터 밖 행동의 평균 Q**가 아니라 log-sum-exp 통계량이다.
 
 한 상태의 행동 Q가 `[2,0]`이고 데이터 행동의 Q가 2라면 벌점은 $\log(e^2+1)-2=\log(1+e^{-2})\approx0.127$이다. 데이터 행동의 Q가 0인 경우에는 $\log(e^2+1)\approx2.127$로 커진다. 같은 식은 $-\log\operatorname{softmax}(Q(s,\cdot))_a$이기도 하다. 즉 관측 행동보다 다른 행동을 지나치게 높이는 상대적 낙관에 비용을 매긴다. 이 벌점만으로 개별 Q가 참값의 엄격한 하한이 된다고 해석하지는 않는다.
+
+### 벌점의 미분이 알려 주는 방향
+
+한 상태에서 각 행동의 출력값을 $q_b=Q_\theta(s,b)$, 기록된 행동을 $a$라 두자. CQL 항 $\ell=\log\sum_b e^{q_b}-q_a$를 $q_b$로 미분하면
+
+$$
+\frac{\partial\ell}{\partial q_b}
+=\frac{e^{q_b}}{\sum_c e^{q_c}}-\mathbf1\{b=a\}
+=\operatorname{softmax}(q)_b-\mathbf1\{b=a\}
+$$
+
+다. $\mathbf1\{b=a\}$는 기록 행동이면 1, 아니면 0이다. 경사 하강에서 기록 행동의 Q는 높아지고, 다른 행동의 Q는 현재 softmax 비중에 비례해 낮아지는 방향을 받는다. 데이터 행동이 여러 종류면 이 효과도 기록 빈도에 따라 평균된다. 따라서 CQL은 **출력값 사이의 상대적 크기**를 조정한다. TD 손실이 보상과 연결된 가치의 크기를 함께 정한다.
+
+<details><summary>벌점이 양수이면 모든 Q값을 낮추는 것 아닐까?</summary><p>모든 행동 Q에 같은 상수 $k$를 더하면 $\log\sum_b e^{q_b+k}-(q_a+k)=\log\sum_b e^{q_b}-q_a$로 벌점이 그대로다. 전체 값을 낮추는 것만으로는 이 항을 줄일 수 없다. 데이터 행동보다 다른 행동을 얼마나 높게 평가했는지가 핵심이다.</p></details>
+
+코드에서도 두 항 모두 현재 Q망에 연결되어야 한다. `q_t_values`를 `detach()`한 뒤 빼면 기록 행동의 Q를 높이는 gradient가 사라져 목적식이 달라진다. `qa_t_values`가 `[B,5]`이므로 `dim=1`은 행동 축이고, 뒤의 `mean()`이 표본 평균이다. 예를 들어 `[B,1]`인 기록 Q를 `[B]`인 `logsumexp`에서 빼면 broadcasting으로 `[B,B]`가 될 수 있어, 값뿐 아니라 모양도 확인한다.
 
 ## 3. Random과 Expert의 역설을 해석하기
 
