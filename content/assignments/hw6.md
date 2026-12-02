@@ -8,6 +8,27 @@
 
 `model_based_agent.py`에서는 `get_loss`로 모델을 학습하고 `get_dynamics_predictions`로 다음 상태를 예측한다. `evaluate_action_sequences`가 이 예측을 반복해 행동열에 점수를 매기면, `get_action`이 현재 실행할 행동을 고른다.
 
+수집 TODO 두 곳은 정책과 최소 단계 수만 다르다. 이 함수는 완전한 rollout을 하나씩 모으므로 반환된 환경 단계 수가 설정값보다 클 수 있다. 버퍼를 갱신하고 전체 데이터의 정규화 통계를 계산한 뒤, 아래의 모델별 갱신을 수행한다.
+
+```python
+# In run_hw6.py, choose which policy collects the next batch.
+policy = random_policy if itr == 0 else actor_agent
+min_steps = config["initial_batch_size"] if itr == 0 else config["batch_size"]
+trajs, envsteps_this_batch = utils.sample_trajectories(
+    env, policy, min_steps, ep_len
+)
+
+# Inside each dynamics training step, after buffer/statistics updates.
+step_losses = []
+for i in range(mb_agent.ensemble_size):
+    batch = replay_buffer.sample(config["train_batch_size"])
+    step_losses.append(mb_agent.get_loss(
+        i, batch["observations"], batch["actions"], batch["next_observations"]
+    ))
+```
+
+`sample`을 모델 루프 안에서 호출해 모델마다 독립적으로 minibatch를 뽑는다. 같은 버퍼에서 뽑으므로 전이가 일부 겹칠 수 있다. `get_loss`가 해당 모델의 forward와 optimizer step을 수행하고, 바깥 학습 루프는 모델별 손실을 평균해 기록한다.
+
 ## 2. Dynamics model의 손코딩
 
 상태 차원을 $d_s$, 행동 차원을 $d_a$, batch 크기를 $B$라 하자. $i$번째 모델 $f_i$는 정규화한 상태·행동 `[B,d_s+d_a]`를 받아 정규화된 변화량 `[B,d_s]`을 출력한다.

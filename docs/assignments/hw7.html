@@ -1,0 +1,136 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Deep Reinforcement Learning — 슬라이드별 한국어 학습 가이드"><title>과제 7 · 사람의 선호로 보상 학습 · Deep Reinforcement Learning</title><link rel="stylesheet" href="../assets/site.css"><script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script></head><body data-prefix="../"><div class="reading-progress" aria-hidden="true"></div><header class="site-header"><a class="brand" href="../index.html"><span class="brand-mark">π</span><span class="brand-title">Deep Reinforcement Learning</span></a><button type="button" class="search-trigger" data-search-trigger aria-label="전체 검색 열기"><span>⌕</span> 검색 <kbd>/</kbd></button></header><div class="layout"><aside class="sidebar"><a class="sidebar-home" href="../index.html">← 전체 목차</a><div class="sidebar-label">강의</div><nav aria-label="강의 목록" class="chapter-nav"><a class="chapter-link " href="../lecture/01-1.html"><span class="chapter-num">01-1</span><span><strong>강화학습이 필요한 이유</strong><small>순차 결정의 문제와 응용</small></span><span class="chapter-count">32</span></a><a class="chapter-link " href="../lecture/01-2.html"><span class="chapter-num">01-2</span><span><strong>모방학습과 로봇 정책</strong><small>BC, DAgger, ACT와 확산 정책</small></span><span class="chapter-count">50</span></a><a class="chapter-link " href="../lecture/02-1.html"><span class="chapter-num">02-1</span><span><strong>강화학습의 수학적 기초</strong><small>MDP, 정책, 보상과 상태</small></span><span class="chapter-count">41</span></a><a class="chapter-link " href="../lecture/02-2.html"><span class="chapter-num">02-2</span><span><strong>정책경사와 REINFORCE</strong><small>로그미분과 표본 기울기</small></span><span class="chapter-count">20</span></a><a class="chapter-link " href="../lecture/03-1.html"><span class="chapter-num">03-1</span><span><strong>가치함수와 Actor–Critic</strong><small>reward-to-go, baseline과 advantage</small></span><span class="chapter-count">35</span></a><a class="chapter-link " href="../lecture/03-2.html"><span class="chapter-num">03-2</span><span><strong>GAE와 PPO</strong><small>편향·분산 절충과 안정적 정책 갱신</small></span><span class="chapter-count">27</span></a><a class="chapter-link " href="../lecture/04-1.html"><span class="chapter-num">04-1</span><span><strong>Q-learning과 DQN</strong><small>Bellman 갱신, Double DQN과 Rainbow</small></span><span class="chapter-count">42</span></a><a class="chapter-link " href="../lecture/05-1.html"><span class="chapter-num">05-1</span><span><strong>연속 행동의 Off-policy RL</strong><small>DDPG, TD3와 SAC</small></span><span class="chapter-count">37</span></a><a class="chapter-link " href="../lecture/05-2.html"><span class="chapter-num">05-2</span><span><strong>강화학습 벤치마크</strong><small>게임, 시뮬레이션과 로봇 평가</small></span><span class="chapter-count">13</span></a><a class="chapter-link " href="../lecture/06.html"><span class="chapter-num">06</span><span><strong>Offline RL</strong><small>분포 이동, 보수적 가치와 IQL</small></span><span class="chapter-count">42</span></a><a class="chapter-link " href="../lecture/07-1.html"><span class="chapter-num">07-1</span><span><strong>Model-based RL의 기초</strong><small>환경 모델, CEM과 MPC</small></span><span class="chapter-count">30</span></a><a class="chapter-link " href="../lecture/07-2.html"><span class="chapter-num">07-2</span><span><strong>Dreamer와 TD-MPC</strong><small>잠재 세계모델과 가치 기반 계획</small></span><span class="chapter-count">40</span></a><a class="chapter-link " href="../lecture/09-1.html"><span class="chapter-num">09-1</span><span><strong>AlphaGo와 Monte Carlo Tree Search</strong><small>탐색, 정책·가치망과 self-play</small></span><span class="chapter-count">42</span></a><a class="chapter-link " href="../lecture/09-2.html"><span class="chapter-num">09-2</span><span><strong>보상학습의 출발점</strong><small>목표 분류, 시연 판별과 선호</small></span><span class="chapter-count">35</span></a><a class="chapter-link " href="../lecture/10-1.html"><span class="chapter-num">10-1</span><span><strong>보상학습과 RLHF</strong><small>보상모델, 선호 최적화와 한계</small></span><span class="chapter-count">44</span></a><a class="chapter-link " href="../lecture/10-2.html"><span class="chapter-num">10-2</span><span><strong>Skill Discovery</strong><small>내재 보상과 다양한 기술의 발견</small></span><span class="chapter-count">40</span></a><a class="chapter-link " href="../lecture/12-1.html"><span class="chapter-num">12-1</span><span><strong>Hierarchical Reinforcement Learning I</strong><small>시간적 추상화와 options</small></span><span class="chapter-count">27</span></a><a class="chapter-link " href="../lecture/12-2.html"><span class="chapter-num">12-2</span><span><strong>Hierarchical Reinforcement Learning II</strong><small>Skill 연결, prior와 모델 계획</small></span><span class="chapter-count">69</span></a><a class="chapter-link " href="../lecture/13-1.html"><span class="chapter-num">13-1</span><span><strong>Sim-to-Real I</strong><small>현실 격차와 domain randomization</small></span><span class="chapter-count">31</span></a><a class="chapter-link " href="../lecture/13-2.html"><span class="chapter-num">13-2</span><span><strong>Sim-to-Real II</strong><small>사람 교정, 적응과 로봇 보행</small></span><span class="chapter-count">51</span></a><a class="chapter-link " href="../lecture/14-1.html"><span class="chapter-num">14-1</span><span><strong>휴머노이드 로봇 제어</strong><small>보행, 모션 추종과 전신 조작</small></span><span class="chapter-count">55</span></a></nav><div class="sidebar-label">과제</div><nav aria-label="과제 목록" class="chapter-nav"><a class="chapter-link " href="../assignments/hw1.html"><span class="chapter-num">HW1</span><span><strong>과제 1 · 모방학습</strong><small>행동 복제, 실험 평가, DAgger</small></span></a><a class="chapter-link " href="../assignments/hw2.html"><span class="chapter-num">HW2</span><span><strong>과제 2 · 정책경사와 PPO</strong><small>reward-to-go, baseline, GAE, PPO-Clip</small></span></a><a class="chapter-link " href="../assignments/hw3.html"><span class="chapter-num">HW3</span><span><strong>과제 3 · DQN과 Double DQN</strong><small>replay, target network, ε-greedy, Atari 평가</small></span></a><a class="chapter-link " href="../assignments/hw4.html"><span class="chapter-num">HW4</span><span><strong>과제 4 · Soft Actor-Critic</strong><small>연속 행동, 엔트로피, actor gradient와 두 critic</small></span></a><a class="chapter-link " href="../assignments/hw5.html"><span class="chapter-num">HW5</span><span><strong>과제 5 · Offline RL과 CQL</strong><small>고정 데이터, 보수적 Q와 데이터 coverage</small></span></a><a class="chapter-link " href="../assignments/hw6.html"><span class="chapter-num">HW6</span><span><strong>과제 6 · Dynamics model과 MPC</strong><small>정규화된 전이 모델, random shooting과 CEM</small></span></a><a class="chapter-link is-current" href="../assignments/hw7.html"><span class="chapter-num">HW7</span><span><strong>과제 7 · 사람의 선호로 보상 학습</strong><small>선호 비교, 보상모델과 PPO</small></span></a></nav></aside><main class="lecture-main"><section class="lecture-hero assignment-hero"><div class="eyebrow">ASSIGNMENT GUIDE</div><h1>과제 7 · 사람의 선호로 보상 학습</h1><div class="lecture-intro"><p>선호 비교, 보상모델과 PPO</p></div></section><article class="assignment-content explanation"><p>두 rollout 중 어느 쪽이 더 나은지는 판단하기 쉬워도, 그 판단을 매 단계의 보상으로 직접 쓰기는 어렵다. 이 과제에서는 궤적 비교로 보상모델을 학습한 뒤, 모델이 예측한 단계별 보상을 PPO에 넣는다. PointMaze의 synthetic 라벨과 사람 라벨을 차례로 비교하고, Hopper에서는 백플립을 유도한다.</p>
+<h2>1. 궤적 비교에서 단계별 보상으로</h2>
+<p><span class="math-inline">\(\tau_j=((s_{j,t},a_{j,t}))_{t=0}^{T_j-1}\)</span>는 <span class="math-inline">\(j\)</span>번째 궤적이며 <span class="math-inline">\(T_j\)</span>는 그 길이다. <span class="math-inline">\(s_{j,t}\)</span>와 <span class="math-inline">\(a_{j,t}\)</span>는 시점 <span class="math-inline">\(t\)</span>의 관측 벡터와 연속 행동이다. 보상망 <span class="math-inline">\(r_\phi(s,a)\)</span>는 관측·행동 한 쌍의 점수를 내고, 파라미터 <span class="math-inline">\(\phi\)</span>는 두 궤적의 점수 차이가 라벨을 설명하도록 학습한다. 궤적 점수를 <span class="math-inline">\(U_j=\sum_{t=0}^{T_j-1}r_\phi(s_{j,t},a_{j,t})\)</span>로 두면 Bradley–Terry 모형은 다음과 같다.</p>
+<div class="equation">\[p_\phi(2\mid\tau_1,\tau_2)
+=\frac{e^{U_2}}{e^{U_1}+e^{U_2}}
+=\sigma(U_2-U_1),\qquad
+\sigma(v)=\frac{1}{1+e^{-v}}.\]</div>
+<p>둘째 등식은 분자와 분모를 <span class="math-inline">\(e^{U_2}\)</span>로 나누면 얻는다. 점수 차이가 커질수록 높은 쪽을 선호할 확률이 1에 가까워진다. 과제 설정에서는 길이가 같은 전체 궤적의 보상을 <strong>할인 없이 합해</strong> 선호를 예측한다. PPO에서 단계별 예측 보상으로 반환을 만들 때는 기존 할인율을 적용한다.</p>
+<p>버퍼의 스칼라 라벨 <span class="math-inline">\(m\)</span>은 <strong>두 번째 궤적</strong>에 대한 선호 비중이다. 이를 첫 번째와 두 번째 순서의 목표 분포 <span class="math-inline">\(\mu=(1-m,m)\)</span>로 바꾼다.</p>
+<table>
+<thead>
+<tr>
+<th>화면에서 고른 답</th>
+<th>버퍼의 <span class="math-inline">\(m\)</span></th>
+<th>목표 분포 <span class="math-inline">\(\mu\)</span></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>첫 번째</td>
+<td>0</td>
+<td><span class="math-inline">\((1,0)\)</span></td>
+</tr>
+<tr>
+<td>두 번째</td>
+<td>1</td>
+<td><span class="math-inline">\((0,1)\)</span></td>
+</tr>
+<tr>
+<td>Neutral</td>
+<td>0.5</td>
+<td><span class="math-inline">\((0.5,0.5)\)</span></td>
+</tr>
+</tbody></table>
+<p><span class="math-inline">\(p_j\)</span>를 모형이 궤적 <span class="math-inline">\(j\)</span>를 선호한다고 예측한 확률이라 하면, 한 쌍의 교차 엔트로피는 <span class="math-inline">\(\ell=-\sum_{j=1}^2\mu_j\log p_j\)</span>다. Softmax 정의를 대입하면 <span class="math-inline">\(\log p_j=U_j-\log(e^{U_1}+e^{U_2})\)</span>이고 <span class="math-inline">\(\sum_j\mu_j=1\)</span>이므로</p>
+<div class="equation">\[\ell=\log(e^{U_1}+e^{U_2})-\sum_{j=1}^2\mu_j U_j,\qquad
+\frac{\partial\ell}{\partial U_j}=p_j-\mu_j.\]</div>
+<p>예를 들어 <span class="math-inline">\(U_1=1,U_2=2\)</span>면 <span class="math-inline">\(p_2\approx0.731\)</span>이다. 사람이 첫 번째를 골랐다면 <span class="math-inline">\(m=0\)</span>이고, 손실을 줄이는 갱신은 첫 번째 점수를 올리고 두 번째 점수를 내리는 방향의 신호를 보낸다. Neutral은 두 점수를 가깝게 만드는 라벨이다. 각 점수가 시간축 보상의 합이므로 이 신호가 해당 궤적의 모든 시점으로 전달된다. 어떤 시점이 실제로 판단을 좌우했는지는 여러 비교에서 공통된 패턴을 학습해야 드러난다.</p>
+<h2>2. RewardPredictor의 TODO</h2>
+<h3>입력 차원과 단계별 점수</h3>
+<p><code>PGAgent.__init__</code>에서 <code>RewardPredictor</code>의 <code>input_size</code>를 <code>ob_dim + ac_dim</code>으로 지정한다. 점수는 관측과 그때 취한 행동에 모두 의존한다. <code>predict_rewards</code>에서 batch 크기를 <span class="math-inline">\(B\)</span>, 궤적 길이를 <span class="math-inline">\(T\)</span>, 관측·행동 차원을 각각 <span class="math-inline">\(d_s,d_a\)</span>라 하면, 펼친 관측은 <code>[B*T, d_s]</code>이고 행동은 <code>[B*T, d_a]</code>다. 스타터가 이미 두 배열을 tensor로 변환하므로 마지막 축에서 이어 붙이고, 아래처럼 시점당 스칼라를 얻는다.</p>
+<pre><code class="language-python"># RewardPredictor.predict_rewards: flattened inputs are already tensors.
+state_action = torch.cat((obs_flat, acts_flat), dim=-1)
+rewards_flat = self.reward_net(state_action)
+rewards = rewards_flat.reshape(batch_size, n_frames)
+</code></pre>
+<p>단일 궤적 <code>[T,d_s]</code>인 경우 스타터가 batch 축을 임시로 추가한 뒤 결과에서 제거한다. 그래서 학습할 때에는 <code>[B,T]</code> tensor, 단일 rollout을 평가할 때에는 <code>[T]</code> NumPy 배열을 얻는다. <code>training=True</code>는 reward loss에서 계산 그래프를 유지하기 위해 필요하다. <code>training=False</code>에서는 NumPy로 변환하므로 PPO가 보상망으로 역전파하지 않는다.</p>
+<h3>쌍별 확률, 안정적인 loss, optimizer</h3>
+<p>아래는 <code>predict_preferences</code>가 기본적으로 확률을 반환하는 인터페이스를 유지하면서, 손실에서는 logits인 궤적 점수에 <code>F.log_softmax</code>를 직접 적용하는 구현이다. 확률을 먼저 반올림된 0으로 만든 뒤 로그를 취할 위험을 줄인다. 각 궤적에서 <code>sum(dim=1)</code>은 시간축을, <code>stack(..., dim=1)</code>은 두 궤적을 나란히 놓는 열을 뜻한다.</p>
+<pre><code class="language-python">def predict_preferences(self, obs1, acts1, obs2, acts2, *, return_logits=False):
+    reward_1 = self.predict_rewards(obs1, acts1, training=True)  # [B,T]
+    reward_2 = self.predict_rewards(obs2, acts2, training=True)
+    score_1 = reward_1.sum(dim=1)                               # [B]
+    score_2 = reward_2.sum(dim=1)
+    logits = torch.stack((score_1, score_2), dim=1)             # [B,2]
+    return logits if return_logits else F.softmax(logits, dim=1)
+
+def compute_loss_and_accuracy(self, obs1, acts1, obs2, acts2, prefs):
+    second = ptu.from_numpy(prefs)                              # [B,1]
+    target = torch.cat((1.0 - second, second), dim=1)           # [B,2]
+    logits = self.predict_preferences(obs1, acts1, obs2, acts2, return_logits=True)
+    log_probs = F.log_softmax(logits, dim=1)
+    loss = -(target * log_probs).sum(dim=1).mean()
+    accuracy = (logits.argmax(dim=1) == target.argmax(dim=1)).float().mean()
+    return loss, accuracy
+
+def train_step(self, obs1, acts1, obs2, acts2, prefs):
+    self.optimizer.zero_grad()
+    loss, accuracy = self.compute_loss_and_accuracy(obs1, acts1, obs2, acts2, prefs)
+    loss.backward()
+    self.optimizer.step()
+    return loss.item(), accuracy.item()
+</code></pre>
+<p>동률도 학습에 반영하려면 <code>argmax</code>로 라벨을 바꾸기 전에 두 열 전체로 loss를 구한다. 위 정확도는 스타터의 정의를 따른다. Neutral에서 <code>argmax([0.5, 0.5])</code>는 첫 열을 선택하므로, 이 수치에는 동률을 정확히 판단했는지 표시되지 않는다. 두 방향의 선호를 얼마나 잘 예측하는지 따로 보려면 확정 라벨만 골라 정확도를 집계할 수 있다.</p>
+<h2>3. 학습 루프의 TODO</h2>
+<h3>선호 쌍을 저장하고 다시 뽑기</h3>
+<p><code>run_hw7.py</code>는 비교를 요청하는 iteration에서 영상이 있는 rollout을 모은다. Synthetic 모드에서는 두 궤적의 <strong>마지막 환경 보상</strong>을 비교하고, 사람 모드에서는 Colab의 응답을 기다린다. 화면에는 영상의 마지막 2초가 나오지만 replay에는 전체 관측·행동을 저장한다. <code>annotated_traj_list</code>에서 꺼낸 각 쌍을 다음과 같이 넣는다.</p>
+<pre><code class="language-python">traj1, traj2, prefs = annotated_traj
+replay_buffer.insert(
+    observation_1=traj1[&quot;observation&quot;],
+    observation_2=traj2[&quot;observation&quot;],
+    action_1=traj1[&quot;action&quot;],
+    action_2=traj2[&quot;action&quot;],
+    prefs=float(prefs),
+)
+</code></pre>
+<p><code>insert</code>는 float 하나를 길이 1인 배열로 저장하므로 batch의 <code>prefs</code>는 <code>[B,1]</code>이다. 버퍼는 같은 모양의 궤적을 한 배열로 쌓는다. 실험을 변경해 궤적 길이가 달라지면 그대로 넣을 수 없으며, 길이를 통일하거나 padding과 mask를 함께 설계해야 한다. Padding을 쓰면 가짜 시점의 점수를 합에 포함하지 않도록 한다.</p>
+<p>피드백을 받은 iteration마다 보상망을 100번 갱신한다. 각 갱신은 방금 받은 라벨과 이전 라벨이 함께 있는 버퍼에서 16쌍을 뽑는다. <code>train_step</code>의 순서는 관측 1, 행동 1, 관측 2, 행동 2, 라벨이다.</p>
+<pre><code class="language-python">batch = replay_buffer.sample(batch_size_reward_predictor)
+loss, accuracy = agent.reward_predictor.train_step(
+    batch[&quot;observations_1&quot;],
+    batch[&quot;actions_1&quot;],
+    batch[&quot;observations_2&quot;],
+    batch[&quot;actions_2&quot;],
+    batch[&quot;prefs&quot;],
+)
+</code></pre>
+<h3>새 보상으로 PPO를 학습하고 평가하기</h3>
+<p>라벨을 만든 뒤에는 현재 batch의 단계별 보상을 예측 보상으로 바꾼다. PPO는 기존 <code>PGAgent.update</code>에서 이 값으로 reward-to-go와 GAE를 만든다. 예측 보상은 PPO 갱신 사이에 바뀔 수 있지만, 한 번 모은 batch에서 여러 PPO epoch를 돌 때는 그 batch의 반환과 advantage를 같은 예측 보상으로 계산한다.</p>
+<pre><code class="language-python"># Apply before agent.update. Use the same loop for eval_trajs before logging.
+for traj in trajs:
+    with torch.no_grad():
+        traj[&quot;reward&quot;] = agent.reward_predictor.predict_rewards(
+            traj[&quot;observation&quot;], traj[&quot;action&quot;], training=False
+        )
+</code></pre>
+<p>평가 TODO에서는 위 코드의 반복 대상을 <code>eval_trajs</code>로 바꾼다. 따라서 <code>Eval_AverageReturn</code>은 <strong>학습된 보상으로 계산한 반환</strong>이다. 보상망이 새 라벨을 반영하면 같은 행동의 점수도 달라질 수 있다. 목표 도달과 백플립 성공은 저장한 평가 영상에서 직접 판정한다. 환경 보상은 synthetic 비교에 먼저 사용하므로, 라벨을 만들기 전에 덮어쓰면 학습 신호가 달라진다.</p>
+<details><summary>선호를 잘 맞히는데 정책이 목표를 이루지 못하는 이유는?</summary><p>점수 차이만 라벨에 관여하므로 길이가 같은 궤적에 매 단계 같은 상수를 더해도 예측 확률은 같다. 여러 상태에 보상을 어떻게 나눠 줄지도 제한된 비교만으로는 하나로 정해지지 않는다. 새 정책이 방문한 상태나 영상에 나오지 않는 초반 행동에서 점수가 실제 목표와 어긋날 수 있다. 그래서 실행 영상에서 실제 결과를 확인하고, 새 rollout 사이의 비교를 계속 모은다.</p></details>
+
+<h2>4. 세 실험에서 답할 질문</h2>
+<table>
+<thead>
+<tr>
+<th>실험</th>
+<th>피드백 기준</th>
+<th>보고할 결과</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>PointMaze · synthetic</td>
+<td>마지막 환경 보상이 높은 쪽을 고른다.</td>
+<td>Figure 1에 rollout 프레임을 넣고, 벽과 우회 경로 때문에 왜 목표 도달이 어려웠는지 설명한다.</td>
+</tr>
+<tr>
+<td>PointMaze · 사람</td>
+<td>벽을 따라 우회하더라도 목표로 이어지는 진전을 고른다. 같은 진전이면 더 빠른 수행을 선호한다.</td>
+<td>Figure 3에 성공 프레임을 넣고, 단순 거리 보상과 사람 피드백이 서로 다른 행동을 유도하는 조건을 설명한다.</td>
+</tr>
+<tr>
+<td>Hopper-v5 · 사람</td>
+<td>뒤로 한 바퀴 완전히 회전하면 성공이다. 회전 중 바닥에 닿아도 된다.</td>
+<td>Figure 4에는 rollout 프레임, Figure 5에는 <code>Eval_AverageReturn</code> 곡선을 넣고, 마지막 성공 영상도 GIF로 제출한다.</td>
+</tr>
+</tbody></table>
+<p>PointMaze에서는 벽 건너편의 목표가 가까워 보여도 실제로 갈 수 있는 길은 벽을 돌아야 한다. 마지막 위치나 거리에 따른 synthetic 라벨은 우회의 가치를 충분히 드러내지 못할 수 있다. 영상에서 공이 벽 앞에 머무르는지, 통로로 움직이는지, 실제로 목표까지 도달하는지를 비교하면 학습 결과를 설명하기 쉽다.</p>
+<p>제공된 <code>hw7.ipynb</code>의 Colab CPU 설정으로 실험한다. Hopper는 100 iteration 동안 5 iteration마다 피드백을 받고, 사람의 응답 시간에 따라 수 시간이 걸릴 수 있다. 피드백에는 같은 기준을 유지하고, 마지막에는 인터페이스의 <strong>Finish</strong>로 종료한다. 보고서, 수정 코드, <code>[Student_ID]_Hopper_Backflip.gif</code>를 <code>hw7_[StudentID].zip</code> 한 파일에 담아 50 MB 미만으로 제출한다.</p>
+</article><nav class="assignment-related"><h2>연결되는 슬라이드</h2><div><a href="../lecture/09-2.html#s24">09-2 / 24 · 점수와 쌍별 비교 ↗</a><a href="../lecture/09-2.html#s26">09-2 / 26 · Bradley–Terry 확률과 손실 ↗</a><a href="../lecture/09-2.html#s28">09-2 / 28 · RLHF의 고리 ↗</a><a href="../lecture/10-1.html#s21">10-1 / 21 · 보상모델의 목적 ↗</a><a href="../lecture/03-2.html#s18">03-2 / 18 · 하나의 PPO-Clip 목적함수로 합치기 ↗</a></div></nav><footer class="site-footer">Deep Reinforcement Learning</footer></main></div><dialog id="slide-dialog" class="slide-dialog"><button type="button" class="dialog-close" data-dialog-close aria-label="이미지 닫기">×</button><img alt="확대한 슬라이드"><p></p></dialog><dialog id="search-dialog" class="search-dialog"><div class="search-panel"><div class="search-input-row"><span>⌕</span><input type="search" id="search-input" placeholder="개념, 사례, 수식 검색" aria-label="전체 내용 검색"><button type="button" data-search-close aria-label="검색 닫기">×</button></div><div id="search-results" class="search-results"></div><p class="search-hint">슬라이드 제목과 설명을 함께 검색합니다. Esc로 닫기</p></div></dialog><script src="../assets/search-index.js"></script><script src="../assets/site.js"></script></body></html>

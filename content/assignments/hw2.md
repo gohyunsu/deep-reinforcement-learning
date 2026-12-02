@@ -144,7 +144,18 @@ for t in reversed(range(len(rewards))):
     q[t] = running
 ```
 
-`ValueCritic.forward`는 `[B, d_s]`에서 `[B]`를 내고, `update`는 Q 목표와의 제곱오차를 줄인다. `PGAgent._estimate_advantage`는 baseline이 없으면 `Q`, 있으면 `Q - V`다. GAE에서는 시점 $t$의 잔차 $\delta_t=r_t+\gamma(1-d_t)V(s_{t+1})-V(s_t)$를 만들고, 뒤에서 `A_t=delta_t+gamma*lambda*(1-d_t)*A_next`로 누적한다. 이 스타터의 `terminals`는 수집 궤적의 **끝**을 표시하므로, 시간 제한에서 계속되는 MDP의 가치를 따로 부트스트랩하려면 다음 상태 가치와 별도 종료 정보가 필요하다.
+`ValueCritic.forward`는 `self.network(obs)`의 `[B,1]` 출력을 돌려준다. `update`와 advantage 계산에서 `squeeze(-1)`로 마지막 축만 제거해 `[B]`인 Q 목표와 맞춘다. `PGAgent._estimate_advantage`는 baseline이 없으면 `Q`, 있으면 `Q - V`다. GAE에서는 시점 $t$의 잔차 $\delta_t=r_t+\gamma(1-d_t)V(s_{t+1})-V(s_t)$를 만들고, 뒤에서 `A_t=delta_t+gamma*lambda*(1-d_t)*A_next`로 누적한다. 이 스타터의 `terminals`는 수집 궤적의 **끝**을 표시하므로, 시간 제한에서 계속되는 MDP의 가치를 따로 부트스트랩하려면 다음 상태 가치와 별도 종료 정보가 필요하다.
+
+```python
+# ValueCritic.update: obs and q_values have already been converted to tensors.
+values = self(obs).squeeze(-1)
+loss = F.mse_loss(values, q_values)
+self.optimizer.zero_grad()
+loss.backward()
+self.optimizer.step()
+```
+
+`squeeze(-1)`는 batch가 한 건일 때도 첫 축을 남긴다. `[B,1]`과 `[B]`를 그대로 빼면 `[B,B]`로 broadcast되어 서로 다른 전이의 값까지 비교하기 때문이다.
 
 `MLPPolicy.forward`는 이산 행동에 `Categorical(logits=...)`, 연속 행동에 `Normal(mean, std)`를 반환한다. 연속 행동의 `log_prob`는 `[B,d_a]`이므로 행동 차원을 합쳐 `[B]`로 맞춘다. 기본 PG 손실은 `-(logp * advantage).mean()`이다. `ppo_update`에서는 rollout을 만든 **옛 로그확률을 먼저 고정**하고, 새 로그확률로 `ratio = exp(new_logp - old_logp)`를 계산한다. `min(ratio*A, clip(ratio,1-eps,1+eps)*A)`의 음수를 평균해 최소화한다. PPO의 각 epoch·minibatch에서 `old_logp`를 다시 계산하면 비율이 늘 1에 가까워져 clipping의 의미가 사라진다.
 
@@ -161,6 +172,26 @@ clipped = torch.clamp(ratio, 1 - eps, 1 + eps)
 ppo_loss = -torch.minimum(ratio * advantages,
                           clipped * advantages).mean()
 ```
+
+`PGAgent.update`에서 PPO용 옛 로그확률은 epoch 루프에 들어가기 전에 한 번 계산한다. 각 minibatch에서 상태·행동·advantage·옛 로그확률에 같은 인덱스를 적용한다. 정규화를 사용하는 과제 구현에서는 기본 PG는 전체 batch를, PPO는 현재 minibatch를 기준으로 정규화한다.
+
+```python
+old_logp = self._calculate_log_probs(obs, actions)
+indices = np.arange(len(obs))
+size = (len(obs) + self.n_ppo_minibatches - 1) // self.n_ppo_minibatches
+for _ in range(self.n_ppo_epochs):
+    np.random.shuffle(indices)
+    for start in range(0, len(obs), size):
+        idx = indices[start:start + size]
+        adv = advantages[idx]
+        if self.normalize_advantages:
+            adv = (adv - adv.mean()) / (adv.std() + 1e-6)
+        info = self.actor.ppo_update(
+            obs[idx], actions[idx], adv, old_logp[idx], self.ppo_cliprange
+        )
+```
+
+Actor를 갱신한 뒤 `baseline_gradient_steps`만큼 `critic.update(obs, q_values)`를 실행한다. 가치망의 회귀 목표는 반환 추정치이고, 방금 정규화한 advantage는 actor에만 전달한다.
 
 GAE는 flatten한 batch에서도 `terminals[i]`가 episode 끝을 표시하면 뒤에서 계산할 수 있다. `values` 끝에 0을 붙이고 `advantages`를 길이 `B+1`의 0으로 시작한다. 다음을 역순으로 반복한 뒤 마지막 dummy를 버린다.
 

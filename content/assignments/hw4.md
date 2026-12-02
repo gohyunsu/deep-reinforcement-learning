@@ -23,7 +23,7 @@ hard 또는 soft target 갱신 → 평가·기록
 
 Target은 설정에 따라 hard 또는 soft 방식으로 갱신한다. Hard 갱신은 `target_update_period`마다 $\bar\phi\leftarrow\phi$로 복사하고, soft 갱신은 매 단계 $\bar\phi\leftarrow(1-\tau)\bar\phi+\tau\phi$로 조금씩 바꾼다. $\tau$는 새 파라미터의 반영 비율이므로 작을수록 목표가 천천히 움직인다.
 
-Pendulum의 첫 sanity run에서는 actor를 아직 보상에 맞춰 학습하지 않는다. 여기서는 반환 향상보다 critic이 예측하는 값의 크기를 본다. 매 단계 보상이 $-10$으로 계속된다면 $Q\approx-10/(1-0.99)=-1000$이다. 로그의 약 $-700$은 실제 보상과 episode 길이가 이 단순한 가정과 다르기 때문에 나올 수 있다.
+Pendulum의 첫 sanity run에서는 critic이 예측하는 값의 크기를 살펴본다. 아래 계산은 초기 정책에서 매 단계 비슷한 보상이 나온다는 근사다. 매 단계 보상이 $-10$으로 계속된다면 $Q\approx-10/(1-0.99)=-1000$이다. 로그의 약 $-700$은 실제 보상과 episode 길이가 이 단순한 가정과 다르기 때문에 나올 수 있다.
 
 ## 3. 엔트로피와 actor 손실
 
@@ -75,7 +75,7 @@ def actor_loss_reparametrize(self, obs):
 
 여기서 $M$은 상태별 행동 표본 수다. REINFORCE는 `log_prob`를 통해, reparameterization은 행동과 Q를 통해 actor로 경사를 보낸다. 따라서 전자의 `log_prob`를 `no_grad`에 넣거나 후자의 행동·Q를 `detach`하면 학습에 필요한 경로가 끊긴다.
 
-`update_actor`는 반환된 `loss`에서 `self.temperature * entropy`를 빼고 actor optimizer를 실행한다. 이 과제의 actor는 여러 critic의 **평균**을 사용한다. 다음 절의 `min`은 critic의 target backup에 적용한다.
+`update_actor`는 반환된 `loss`에서 `self.temperature * entropy`를 빼고 actor optimizer를 실행한다. 이 과제의 actor는 여러 critic의 **평균**을 사용한다. Entropy sanity 설정의 `actor_gradient_type="none"`에서는 Q 항을 빼고 엔트로피만 최적화한다. 다음 절의 `min`은 critic의 target backup에 적용한다.
 
 ## 4. 두 critic의 backup이 다른 이유
 
@@ -107,7 +107,24 @@ loss.backward()
 self.critic_optimizer.step()
 ```
 
-`update`는 critic을 `num_critic_updates`번 학습한 뒤 actor와 target을 갱신한다. Actor 손실을 계산할 때 Q를 통과해 미분하더라도 갱신 대상은 actor다. Critic optimizer는 앞선 TD 학습에서만 실행하고, hard target은 지정된 주기에만 복사한다.
+`update`는 같은 replay minibatch로 critic을 `num_critic_updates`번 학습한 뒤 actor와 target을 갱신한다. Actor 손실에서 Q를 통과해 미분하더라도 실행하는 optimizer는 actor의 것이다.
+
+```python
+critic_infos = []
+for _ in range(self.num_critic_updates):
+    critic_infos.append(self.update_critic(
+        observations, actions, rewards, next_observations, dones
+    ))
+actor_info = self.update_actor(observations)
+
+if self.target_update_period is not None:
+    if step % self.target_update_period == 0:
+        self.update_target_critic()
+else:
+    self.soft_update_target_critic(self.soft_target_update_rate)
+```
+
+위 블록 다음에 스타터가 critic 로그의 평균을 내고 두 학습률 schedule을 진행한다. `run_hw4.py`에서는 `batch = ptu.from_numpy(replay_buffer.sample(config["batch_size"]))`로 받은 사전의 키가 `update`의 매개변수와 일치한다. `agent.update(**batch, step=step)`으로 전이와 현재 step을 넘길 수 있다.
 
 ## 5. 실험과 해석의 기준
 

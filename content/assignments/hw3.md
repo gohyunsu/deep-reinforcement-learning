@@ -16,8 +16,8 @@
 $$
 y_t=r_t+\gamma(1-d_t)\max_{a'}Q_{\bar\theta}(s_{t+1},a'),
 \qquad
-L(\theta)=\mathbb E_{(s,a,r,s',d)\sim\mathcal D}
-\bigl[(Q_\theta(s,a)-y_t)^2\bigr].
+L(\theta)=\mathbb E_{(s_t,a_t,r_t,s_{t+1},d_t)\sim\mathcal D}
+\bigl[(Q_\theta(s_t,a_t)-y_t)^2\bigr].
 $$
 
 $\mathcal D$는 replay buffer의 전이 분포다. 계산한 $y_t$는 현재 온라인 망의 gradient가 흘러들지 않도록 고정된 target으로 취급한다. 실제로 종료한 상태라면 $d_t=1$이므로 다음 상태의 가치는 더하지 않는다. 예를 들어 $r_t=2$, $\gamma=0.9$, 다음 상태의 최대 target Q가 4라면 비종료 전이의 목표는 $5.6$이고, 종료 전이의 목표는 $2$다.
@@ -40,6 +40,27 @@ CartPole의 설정은 dqn_basic_config.py, Atari Asterix의 설정은 dqn_atari_
 
 `run_hw3.py`의 순서는 행동 선택, 한 단계 진행, replay 삽입, `learning_starts` 이후의 표본 추출과 갱신이다. CartPole에서는 현재·다음 관측 전체를 버퍼에 넣는다. Atari에서는 reset 때 첫 frame을 `on_reset`으로 알리고, 이후 `insert`에는 다음 관측의 마지막 frame만 준다. 평가용 `sample_trajectory`는 탐색률 0으로 별도 rollout을 만든다.
 
+환경에서 행동을 실행하고 버퍼에 넣은 다음, `learning_starts`부터 갱신한다. 아래 저장 코드는 일반 replay 분기에 들어간다. Atari용 버퍼에서는 스타터처럼 다음 관측의 마지막 frame만 추가한다.
+
+```python
+action = agent.get_action(observation, epsilon)
+next_observation, reward, terminated, truncated, info = env.step(action)
+next_observation = np.asarray(next_observation)
+
+# Inside the regular replay branch, when not truncated.
+replay_buffer.insert(
+    observation=observation, action=action, reward=reward,
+    next_observation=next_observation, done=terminated,
+)
+
+# After handling the episode boundary, when learning_starts is reached.
+batch = ptu.from_numpy(replay_buffer.sample(config["batch_size"]))
+update_info = agent.update(
+    batch["observations"], batch["actions"], batch["rewards"],
+    batch["next_observations"], batch["dones"], step,
+)
+```
+
 `DQNAgent.update_critic`에서 `[B,m]`인 Q 출력 중 **실행한 행동**만 `gather`해 `[B]`를 만든다. 다음 상태의 행동 선택은 일반 DQN이면 target 망, Double DQN이면 online 망이다. 선택된 행동의 값은 두 경우 모두 target 망에서 읽는다. 아래에서 `done`은 실제 종료 마스크다.
 
 ```python
@@ -53,7 +74,7 @@ q = critic(obs).gather(1, action.long()[:, None])[:, 0]
 loss = mse(q, y)
 ```
 
-`update`는 critic 한 번을 갱신하고 `step % target_update_period == 0`인 시점에 target 망을 복사한다. `get_action`은 확률 $\epsilon$의 무작위 선택과 greedy 선택을 나누며, 반환값은 환경에 넣을 **정수 행동 하나**다. Toy 실험의 `q_learning_value`는 `Q[argmax(Q)]`, `double_q_learning_value`는 `Q_prime[argmax(Q)]`다. 둘을 같은 배열로 읽으면 Double Q의 선택·평가 분리 실험이 사라진다.
+`update`는 critic 한 번을 갱신하고 `step % target_update_period == 0`인 시점에 target 망을 복사한다. `get_action`은 확률 $\epsilon$의 무작위 선택과 greedy 선택을 나누며, 반환값은 환경에 넣을 **정수 행동 하나**다. Toy 실험에서는 각 행동을 실행해 받은 보상을 `q_table[action] = reward`에 저장한다. 값의 선택과 평가는 아래처럼 나뉜다.
 
 목표 $y_i$를 고정하면 크기 $B$인 batch의 제곱오차 기울기는 $\nabla_\theta L=\frac{2}{B}\sum_{i=1}^B(Q_\theta(s_i,a_i)-y_i)\nabla_\theta Q_\theta(s_i,a_i)$다. 예측이 목표보다 크면 낮추고, 작으면 높이는 회귀다. 그래서 현재 Q 계산은 `no_grad` 밖에 있어야 하며, target 계산에는 gradient를 연결하지 않는다. `reward`, `done`, `next_q`도 모두 `[B]`여야 전이별 값끼리 계산된다.
 
@@ -65,7 +86,16 @@ def update(self, obs, action, reward, next_obs, done, step):
     return stats
 ```
 
-`get_action`은 `np.random.random() < epsilon`이면 `np.random.randint(self.num_actions)`를, 아니면 `self.critic(observation).argmax(dim=1)`을 선택한다. 스타터는 관측에 이미 `[None]`을 붙이므로 **한 번 더** batch 축을 만들면 `[1,1,d_s]`가 되어 critic 입력과 맞지 않는다. `ptu.to_numpy(action).squeeze(0).item()`으로 끝나는 반환 경로를 고려해 무작위 행동도 1원소 tensor나 배열로 맞추거나, 반환부를 정수 반환으로 함께 고친다.
+`get_action`의 두 분기 모두 환경이 받는 정수 하나로 끝난다. 아래 코드는 이미 관측에 `[None]`을 붙인 줄 다음에 사용한다. Atari에서 batch 축은 frame stack과 별개의 축이다.
+
+```python
+if np.random.random() < epsilon:
+    return int(np.random.randint(self.num_actions))
+with torch.no_grad():
+    return self.critic(observation).argmax(dim=1).item()
+```
+
+평가용 `sample_trajectory`에서도 가장 최근 관측에 `get_action`을 호출하고, `env.step`의 결과를 기록한다. `terminated or truncated`일 때 저장한 마지막 전이까지 포함한 뒤 멈춘다. 배열의 `terminal` 원소에는 `terminated`를 넣어 시간 제한과 실제 종료를 구분한다.
 
 ## 2. Replay, target 망과 탐색
 
@@ -103,6 +133,16 @@ $$
 $$
 
 실습에서는 $m=2,4,8,\ldots,1024$로 늘리며 **single-Q와 double-Q의 추정 오차를 같은 그래프에서 비교**한다. 실제 Double DQN의 두 망은 완전히 독립이지 않으므로 toy의 0 기대 오차를 그대로 보장하지는 않는다. 그래프에서 행동 수에 따른 오차 추세와 두 추정의 차이를 설명하면 된다.
+
+```python
+def q_learning_value(q_values):
+    greedy = torch.argmax(q_values)
+    return q_values[greedy]
+
+def double_q_learning_value(q_values, q_prime_values):
+    greedy = torch.argmax(q_values)
+    return q_prime_values[greedy]
+```
 
 ## 4. 실험 결과를 해석하는 순서
 

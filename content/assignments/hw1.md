@@ -62,7 +62,20 @@ $I$는 $d_a$차원 항등행렬, $\|\cdot\|_2$는 유클리드 길이, $\log(2\p
 
 `utils.rollout_trajectory`는 `reset` 뒤 **현재** 관측으로 행동을 구하고, `step`이 돌려준 다음 관측과 보상을 같은 시점의 전이로 저장한다. `rollout_trajectories`는 한 궤적의 길이가 아니라 모은 전체 단계 수가 `min_timesteps_per_batch` 이상일 때 멈춘다. `replay_buffer.sample_random_data`는 다섯 배열에서 **동일한 무작위 인덱스**를 써야 상태와 행동의 짝이 유지된다.
 
-`pytorch_util.build_mlp`는 입력층, `n_layers`개의 숨은 층, 행동 차원의 출력층을 연결한다. `MLPPolicySL.forward`는 평균망의 출력과 `exp(logstd)`로 Gaussian을 만들고, `update`는 전문가 행동의 음의 로그밀도를 최소화한다. 아래 코드에서 `log_prob`의 행동 차원을 먼저 합치고 batch 평균을 내는 순서가 중요하다.
+`pytorch_util.build_mlp`의 TODO는 숨은 층마다 입력 차원을 갱신하고, 마지막에 행동 차원의 출력층을 붙이는 일이다. 스타터의 활성화 함수 변환과 차원 목록을 이용하면 다음과 같이 쓸 수 있다.
+
+```python
+dims = [input_size] + [size] * n_layers + [output_size]
+layers = []
+for i in range(n_layers):
+    layers.append(nn.Linear(dims[i], dims[i + 1]))
+    layers.append(activation)
+layers.append(nn.Linear(dims[-2], dims[-1]))
+layers.append(output_activation)
+return nn.Sequential(*layers)
+```
+
+숨은 층이 0개이면 입력에서 출력으로 직접 연결된다. `MLPPolicySL.forward`는 평균망의 출력과 `exp(logstd)`로 Gaussian을 만들고, `update`는 전문가 행동의 음의 로그밀도를 최소화한다. 아래 코드에서 `log_prob`의 행동 차원을 먼저 합치고 batch 평균을 내는 순서가 중요하다.
 
 `Independent`처럼 행동 차원을 이미 묶은 분포는 `log_prob`가 `[batch]`를 반환하므로 다시 `sum(-1)`하지 않는다. 분산도 학습하려면 `logstd`를 optimizer 매개변수에 포함한다.
 
@@ -96,7 +109,40 @@ with torch.no_grad():
     action = ptu.to_numpy(dist.sample())
 ```
 
-`sample_random_data`에서는 인덱스 배열 하나를 먼저 뽑고 `observations[idx]`, `actions[idx]`, `rewards[idx]`, `next_observations[idx]`, `terminals[idx]`에 재사용한다.
+### 수집·샘플링·재라벨링의 TODO
+
+`rollout_trajectory`는 `ob, _ = env.reset()`으로 시작한다. 반복문에서 현재 `ob`를 저장하고 `ac = policy.get_action(ob)`으로 행동을 고른다. `step` 뒤에는 다음 관측과 보상을 기록하고, `terminated or truncated or steps >= max_traj_length`이면 마지막 전이까지 저장한 뒤 멈춘다. 전체 단계가 필요한 `rollout_trajectories`와 고정 개수의 영상이 필요한 `rollout_n_trajectories`는 호출 횟수를 정하는 방식이 다르다.
+
+```python
+# rollout_trajectories: stop after at least the requested number of steps.
+while timesteps_this_batch < min_timesteps_per_batch:
+    traj = rollout_trajectory(env, policy, max_traj_length, render)
+    trajs.append(traj)
+    timesteps_this_batch += get_trajlength(traj)
+
+# rollout_n_trajectories: collect exactly ntraj episodes.
+trajs = [
+    rollout_trajectory(env, policy, max_traj_length, render)
+    for _ in range(ntraj)
+]
+```
+
+버퍼에서는 서로 다른 전이 `batch_size`개를 뽑는다. 한 번 뽑은 인덱스를 다섯 배열에 그대로 적용해야 같은 전이끼리 짝이 맞는다.
+
+```python
+# ReplayBuffer.sample_random_data
+idx = np.random.choice(len(self.obs), size=batch_size, replace=False)
+return self.obs[idx], self.acs[idx], self.rews[idx], self.next_obs[idx], self.terminals[idx]
+```
+
+`collect_training_trajectories`는 첫 반복에 저장된 전문가 궤적이 있으면 이를 읽어 새 환경 단계 수 0과 함께 반환한다. 직접 수집할 때는 첫 반복에 `batch_size_initial`, 이후에 `batch_size`를 사용한다. 로깅용 영상은 `rollout_n_trajectories`로 따로 모은다. `train_agent`는 `self.agent.sample(self.params["train_batch_size"])`에서 다섯 배열을 받고, 그중 관측·행동을 `self.agent.train(ob_batch, ac_batch)`에 넘겨 로그를 모은다.
+
+```python
+# BCTrainer.do_relabel_with_expert
+for traj in trajs:
+    traj["action"] = expert_policy.get_action(traj["observation"])
+return trajs
+```
 
 DAgger에서는 첫 반복의 전문가 궤적을 읽은 뒤 다음 반복부터 `collect_training_trajectories`가 학습 정책으로 상태를 수집한다. `do_relabel_with_expert`는 궤적의 `observation` 전체를 전문가에게 질의해 `action` 라벨만 교체하고 버퍼에 합친다. 정책이 실행한 행동을 라벨로 남기면 자기 오류를 복제한다. `terminal`은 이 스타터의 **rollout 종료 표시**이므로, 후속 가치학습에서 쓰는 MDP의 실제 종료 마스크와 자동으로 같은 뜻으로 해석하지 않는다.
 

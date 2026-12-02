@@ -1,0 +1,141 @@
+# 과제 7 · 사람의 선호로 보상 학습
+
+두 rollout 중 어느 쪽이 더 나은지는 판단하기 쉬워도, 그 판단을 매 단계의 보상으로 직접 쓰기는 어렵다. 이 과제에서는 궤적 비교로 보상모델을 학습한 뒤, 모델이 예측한 단계별 보상을 PPO에 넣는다. PointMaze의 synthetic 라벨과 사람 라벨을 차례로 비교하고, Hopper에서는 백플립을 유도한다.
+
+## 1. 궤적 비교에서 단계별 보상으로
+
+$\tau_j=((s_{j,t},a_{j,t}))_{t=0}^{T_j-1}$는 $j$번째 궤적이며 $T_j$는 그 길이다. $s_{j,t}$와 $a_{j,t}$는 시점 $t$의 관측 벡터와 연속 행동이다. 보상망 $r_\phi(s,a)$는 관측·행동 한 쌍의 점수를 내고, 파라미터 $\phi$는 두 궤적의 점수 차이가 라벨을 설명하도록 학습한다. 궤적 점수를 $U_j=\sum_{t=0}^{T_j-1}r_\phi(s_{j,t},a_{j,t})$로 두면 Bradley–Terry 모형은 다음과 같다.
+
+$$
+p_\phi(2\mid\tau_1,\tau_2)
+=\frac{e^{U_2}}{e^{U_1}+e^{U_2}}
+=\sigma(U_2-U_1),\qquad
+\sigma(v)=\frac{1}{1+e^{-v}}.
+$$
+
+둘째 등식은 분자와 분모를 $e^{U_2}$로 나누면 얻는다. 점수 차이가 커질수록 높은 쪽을 선호할 확률이 1에 가까워진다. 과제 설정에서는 길이가 같은 전체 궤적의 보상을 **할인 없이 합해** 선호를 예측한다. PPO에서 단계별 예측 보상으로 반환을 만들 때는 기존 할인율을 적용한다.
+
+버퍼의 스칼라 라벨 $m$은 **두 번째 궤적**에 대한 선호 비중이다. 이를 첫 번째와 두 번째 순서의 목표 분포 $\mu=(1-m,m)$로 바꾼다.
+
+| 화면에서 고른 답 | 버퍼의 $m$ | 목표 분포 $\mu$ |
+| --- | --- | --- |
+| 첫 번째 | 0 | $(1,0)$ |
+| 두 번째 | 1 | $(0,1)$ |
+| Neutral | 0.5 | $(0.5,0.5)$ |
+
+$p_j$를 모형이 궤적 $j$를 선호한다고 예측한 확률이라 하면, 한 쌍의 교차 엔트로피는 $\ell=-\sum_{j=1}^2\mu_j\log p_j$다. Softmax 정의를 대입하면 $\log p_j=U_j-\log(e^{U_1}+e^{U_2})$이고 $\sum_j\mu_j=1$이므로
+
+$$
+\ell=\log(e^{U_1}+e^{U_2})-\sum_{j=1}^2\mu_j U_j,\qquad
+\frac{\partial\ell}{\partial U_j}=p_j-\mu_j.
+$$
+
+예를 들어 $U_1=1,U_2=2$면 $p_2\approx0.731$이다. 사람이 첫 번째를 골랐다면 $m=0$이고, 손실을 줄이는 갱신은 첫 번째 점수를 올리고 두 번째 점수를 내리는 방향의 신호를 보낸다. Neutral은 두 점수를 가깝게 만드는 라벨이다. 각 점수가 시간축 보상의 합이므로 이 신호가 해당 궤적의 모든 시점으로 전달된다. 어떤 시점이 실제로 판단을 좌우했는지는 여러 비교에서 공통된 패턴을 학습해야 드러난다.
+
+## 2. RewardPredictor의 TODO
+
+### 입력 차원과 단계별 점수
+
+`PGAgent.__init__`에서 `RewardPredictor`의 `input_size`를 `ob_dim + ac_dim`으로 지정한다. 점수는 관측과 그때 취한 행동에 모두 의존한다. `predict_rewards`에서 batch 크기를 $B$, 궤적 길이를 $T$, 관측·행동 차원을 각각 $d_s,d_a$라 하면, 펼친 관측은 `[B*T, d_s]`이고 행동은 `[B*T, d_a]`다. 스타터가 이미 두 배열을 tensor로 변환하므로 마지막 축에서 이어 붙이고, 아래처럼 시점당 스칼라를 얻는다.
+
+```python
+# RewardPredictor.predict_rewards: flattened inputs are already tensors.
+state_action = torch.cat((obs_flat, acts_flat), dim=-1)
+rewards_flat = self.reward_net(state_action)
+rewards = rewards_flat.reshape(batch_size, n_frames)
+```
+
+단일 궤적 `[T,d_s]`인 경우 스타터가 batch 축을 임시로 추가한 뒤 결과에서 제거한다. 그래서 학습할 때에는 `[B,T]` tensor, 단일 rollout을 평가할 때에는 `[T]` NumPy 배열을 얻는다. `training=True`는 reward loss에서 계산 그래프를 유지하기 위해 필요하다. `training=False`에서는 NumPy로 변환하므로 PPO가 보상망으로 역전파하지 않는다.
+
+### 쌍별 확률, 안정적인 loss, optimizer
+
+아래는 `predict_preferences`가 기본적으로 확률을 반환하는 인터페이스를 유지하면서, 손실에서는 logits인 궤적 점수에 `F.log_softmax`를 직접 적용하는 구현이다. 확률을 먼저 반올림된 0으로 만든 뒤 로그를 취할 위험을 줄인다. 각 궤적에서 `sum(dim=1)`은 시간축을, `stack(..., dim=1)`은 두 궤적을 나란히 놓는 열을 뜻한다.
+
+```python
+def predict_preferences(self, obs1, acts1, obs2, acts2, *, return_logits=False):
+    reward_1 = self.predict_rewards(obs1, acts1, training=True)  # [B,T]
+    reward_2 = self.predict_rewards(obs2, acts2, training=True)
+    score_1 = reward_1.sum(dim=1)                               # [B]
+    score_2 = reward_2.sum(dim=1)
+    logits = torch.stack((score_1, score_2), dim=1)             # [B,2]
+    return logits if return_logits else F.softmax(logits, dim=1)
+
+def compute_loss_and_accuracy(self, obs1, acts1, obs2, acts2, prefs):
+    second = ptu.from_numpy(prefs)                              # [B,1]
+    target = torch.cat((1.0 - second, second), dim=1)           # [B,2]
+    logits = self.predict_preferences(obs1, acts1, obs2, acts2, return_logits=True)
+    log_probs = F.log_softmax(logits, dim=1)
+    loss = -(target * log_probs).sum(dim=1).mean()
+    accuracy = (logits.argmax(dim=1) == target.argmax(dim=1)).float().mean()
+    return loss, accuracy
+
+def train_step(self, obs1, acts1, obs2, acts2, prefs):
+    self.optimizer.zero_grad()
+    loss, accuracy = self.compute_loss_and_accuracy(obs1, acts1, obs2, acts2, prefs)
+    loss.backward()
+    self.optimizer.step()
+    return loss.item(), accuracy.item()
+```
+
+동률도 학습에 반영하려면 `argmax`로 라벨을 바꾸기 전에 두 열 전체로 loss를 구한다. 위 정확도는 스타터의 정의를 따른다. Neutral에서 `argmax([0.5, 0.5])`는 첫 열을 선택하므로, 이 수치에는 동률을 정확히 판단했는지 표시되지 않는다. 두 방향의 선호를 얼마나 잘 예측하는지 따로 보려면 확정 라벨만 골라 정확도를 집계할 수 있다.
+
+## 3. 학습 루프의 TODO
+
+### 선호 쌍을 저장하고 다시 뽑기
+
+`run_hw7.py`는 비교를 요청하는 iteration에서 영상이 있는 rollout을 모은다. Synthetic 모드에서는 두 궤적의 **마지막 환경 보상**을 비교하고, 사람 모드에서는 Colab의 응답을 기다린다. 화면에는 영상의 마지막 2초가 나오지만 replay에는 전체 관측·행동을 저장한다. `annotated_traj_list`에서 꺼낸 각 쌍을 다음과 같이 넣는다.
+
+```python
+traj1, traj2, prefs = annotated_traj
+replay_buffer.insert(
+    observation_1=traj1["observation"],
+    observation_2=traj2["observation"],
+    action_1=traj1["action"],
+    action_2=traj2["action"],
+    prefs=float(prefs),
+)
+```
+
+`insert`는 float 하나를 길이 1인 배열로 저장하므로 batch의 `prefs`는 `[B,1]`이다. 버퍼는 같은 모양의 궤적을 한 배열로 쌓는다. 실험을 변경해 궤적 길이가 달라지면 그대로 넣을 수 없으며, 길이를 통일하거나 padding과 mask를 함께 설계해야 한다. Padding을 쓰면 가짜 시점의 점수를 합에 포함하지 않도록 한다.
+
+피드백을 받은 iteration마다 보상망을 100번 갱신한다. 각 갱신은 방금 받은 라벨과 이전 라벨이 함께 있는 버퍼에서 16쌍을 뽑는다. `train_step`의 순서는 관측 1, 행동 1, 관측 2, 행동 2, 라벨이다.
+
+```python
+batch = replay_buffer.sample(batch_size_reward_predictor)
+loss, accuracy = agent.reward_predictor.train_step(
+    batch["observations_1"],
+    batch["actions_1"],
+    batch["observations_2"],
+    batch["actions_2"],
+    batch["prefs"],
+)
+```
+
+### 새 보상으로 PPO를 학습하고 평가하기
+
+라벨을 만든 뒤에는 현재 batch의 단계별 보상을 예측 보상으로 바꾼다. PPO는 기존 `PGAgent.update`에서 이 값으로 reward-to-go와 GAE를 만든다. 예측 보상은 PPO 갱신 사이에 바뀔 수 있지만, 한 번 모은 batch에서 여러 PPO epoch를 돌 때는 그 batch의 반환과 advantage를 같은 예측 보상으로 계산한다.
+
+```python
+# Apply before agent.update. Use the same loop for eval_trajs before logging.
+for traj in trajs:
+    with torch.no_grad():
+        traj["reward"] = agent.reward_predictor.predict_rewards(
+            traj["observation"], traj["action"], training=False
+        )
+```
+
+평가 TODO에서는 위 코드의 반복 대상을 `eval_trajs`로 바꾼다. 따라서 `Eval_AverageReturn`은 **학습된 보상으로 계산한 반환**이다. 보상망이 새 라벨을 반영하면 같은 행동의 점수도 달라질 수 있다. 목표 도달과 백플립 성공은 저장한 평가 영상에서 직접 판정한다. 환경 보상은 synthetic 비교에 먼저 사용하므로, 라벨을 만들기 전에 덮어쓰면 학습 신호가 달라진다.
+
+<details><summary>선호를 잘 맞히는데 정책이 목표를 이루지 못하는 이유는?</summary><p>점수 차이만 라벨에 관여하므로 길이가 같은 궤적에 매 단계 같은 상수를 더해도 예측 확률은 같다. 여러 상태에 보상을 어떻게 나눠 줄지도 제한된 비교만으로는 하나로 정해지지 않는다. 새 정책이 방문한 상태나 영상에 나오지 않는 초반 행동에서 점수가 실제 목표와 어긋날 수 있다. 그래서 실행 영상에서 실제 결과를 확인하고, 새 rollout 사이의 비교를 계속 모은다.</p></details>
+
+## 4. 세 실험에서 답할 질문
+
+| 실험 | 피드백 기준 | 보고할 결과 |
+| --- | --- | --- |
+| PointMaze · synthetic | 마지막 환경 보상이 높은 쪽을 고른다. | Figure 1에 rollout 프레임을 넣고, 벽과 우회 경로 때문에 왜 목표 도달이 어려웠는지 설명한다. |
+| PointMaze · 사람 | 벽을 따라 우회하더라도 목표로 이어지는 진전을 고른다. 같은 진전이면 더 빠른 수행을 선호한다. | Figure 3에 성공 프레임을 넣고, 단순 거리 보상과 사람 피드백이 서로 다른 행동을 유도하는 조건을 설명한다. |
+| Hopper-v5 · 사람 | 뒤로 한 바퀴 완전히 회전하면 성공이다. 회전 중 바닥에 닿아도 된다. | Figure 4에는 rollout 프레임, Figure 5에는 `Eval_AverageReturn` 곡선을 넣고, 마지막 성공 영상도 GIF로 제출한다. |
+
+PointMaze에서는 벽 건너편의 목표가 가까워 보여도 실제로 갈 수 있는 길은 벽을 돌아야 한다. 마지막 위치나 거리에 따른 synthetic 라벨은 우회의 가치를 충분히 드러내지 못할 수 있다. 영상에서 공이 벽 앞에 머무르는지, 통로로 움직이는지, 실제로 목표까지 도달하는지를 비교하면 학습 결과를 설명하기 쉽다.
+
+제공된 `hw7.ipynb`의 Colab CPU 설정으로 실험한다. Hopper는 100 iteration 동안 5 iteration마다 피드백을 받고, 사람의 응답 시간에 따라 수 시간이 걸릴 수 있다. 피드백에는 같은 기준을 유지하고, 마지막에는 인터페이스의 **Finish**로 종료한다. 보고서, 수정 코드, `[Student_ID]_Hopper_Backflip.gif`를 `hw7_[StudentID].zip` 한 파일에 담아 50 MB 미만으로 제출한다.
