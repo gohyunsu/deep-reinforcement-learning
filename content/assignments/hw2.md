@@ -129,51 +129,142 @@ Reacher에서는 GAE와 baseline을 공통으로 사용하는 정책경사와 PP
 
 추가 질문은 **PPO surrogate 대신 단순 정책경사 손실로 같은 batch를 여러 번 갱신하면 어떻게 되는가**다. 첫 갱신 뒤에는 정책이 달라졌지만 자료는 이전 정책에서 수집한 그대로다. 이를 계속 on-policy 표본처럼 쓰면 유리해 보이는 행동의 확률이 지나치게 변할 수 있다. 실제 반환이 하락했는지, 변동이 커졌는지, 변화가 작았는지를 같은 환경 단계 수에서 비교하고 이 분포 차이와 연결해 설명한다.
 
-## 구현 점검표
+## 구현 순서
 
-### 코드 흐름: 수집 → advantage → 손실
+### 1. Rollout 수집과 궤적별 반환
 
-`utils.rollout_trajectory`에서 관측 `ob`로 `policy.get_action`을 호출하고 `env.step`의 다섯 반환값을 푼다. 저장한 `observation[t]`, `action[t]`, `reward[t]`, `next_observation[t]`는 **같은 행동 시점**에 대응해야 한다. `PGAgent.update`에는 궤적별 배열 목록이 들어온다. 먼저 각 궤적에서 Q 추정치를 만든 뒤 관측·행동·보상·종료·Q를 시간축으로 이어 붙인다. 이어 붙인 뒤 반환을 계산하면 서로 다른 episode의 보상이 섞인다.
-
-`_discounted_return`은 한 궤적의 모든 시점에 같은 전체 반환을 복사한다. `_discounted_reward_to_go`는 뒤에서 앞으로 한 번 순회하면 된다. 예를 들어 보상 `[1,2,3]`, $\gamma=0.9$면 reward-to-go는 `[5.23,4.7,3]`이다.
+`utils.rollout_trajectory`에서 현재 관측 `ob`로 행동을 고른다. `env.step`이 반환한 다음 관측을 다음 반복의 `ob`로 사용한다. 아래는 기존 저장 코드 앞에 들어가는 TODO의 구현이다. 종료가 감지된 전이까지 배열에 저장한 뒤 반복문을 빠져나온다.
 
 ```python
-running = 0.0
-for t in reversed(range(len(rewards))):
-    running = rewards[t] + gamma * running
-    q[t] = running
+ac = policy.get_action(ob)
+next_ob, rew, terminated, truncated, _ = env.step(ac)
+steps += 1
+rollout_done = terminated or truncated or steps >= max_length
 ```
 
-`ValueCritic.forward`는 `self.network(obs)`의 `[B,1]` 출력을 돌려준다. `update`와 advantage 계산에서 `squeeze(-1)`로 마지막 축만 제거해 `[B]`인 Q 목표와 맞춘다. `PGAgent._estimate_advantage`는 baseline이 없으면 `Q`, 있으면 `Q - V`다. GAE에서는 시점 $t$의 잔차 $\delta_t=r_t+\gamma(1-d_t)V(s_{t+1})-V(s_t)$를 만들고, 뒤에서 `A_t=delta_t+gamma*lambda*(1-d_t)*A_next`로 누적한다. 이 스타터의 `terminals`는 수집 궤적의 **끝**을 표시하므로, 시간 제한에서 계속되는 MDP의 가치를 따로 부트스트랩하려면 다음 상태 가치와 별도 종료 정보가 필요하다.
+반환은 **궤적별로 먼저** 계산한다. 두 궤적을 붙인 뒤 이 재귀를 돌리면 뒤 궤적의 보상이 앞 궤적으로 넘어간다. 전체 반환은 reward-to-go의 첫 원소와 같으므로 같은 계산을 재사용할 수 있다.
 
 ```python
-# ValueCritic.update: obs and q_values have already been converted to tensors.
+def _discounted_reward_to_go(self, rewards):
+    ret = np.empty_like(rewards, dtype=np.float32)
+    running = 0.0
+    for t in reversed(range(len(rewards))):
+        running = rewards[t] + self.gamma * running
+        ret[t] = running
+    return ret
+
+def _discounted_return(self, rewards):
+    ret = self._discounted_reward_to_go(rewards)
+    return np.full_like(ret, ret[0])
+
+def _calculate_q_vals(self, rewards):
+    calculate = (self._discounted_reward_to_go if self.use_reward_to_go
+                 else self._discounted_return)
+    return [calculate(trajectory_rewards) for trajectory_rewards in rewards]
+```
+
+보상이 `[1,2,3]`이고 $\gamma=0.9$이면 reward-to-go는 `[5.23,4.7,3]`, 전체 반환은 `[5.23,5.23,5.23]`이다. `PGAgent.update`에서는 `q_values = self._calculate_q_vals(rewards)` 뒤 다섯 배열을 시간축으로 이어 붙인다.
+
+```python
+obs, actions, rewards, terminals, q_values = (
+    np.concatenate(paths, axis=0)
+    for paths in (obs, actions, rewards, terminals, q_values)
+)
+advantages = self._estimate_advantage(obs, rewards, q_values, terminals)
+```
+
+### 2. Critic과 GAE
+
+`ValueCritic.forward`는 `self.network(obs)`를 반환한다. 출력은 `[B,1]`이고 회귀 목표 `q_values`는 `[B]`다. 마지막 축만 제거하면 batch가 한 건일 때도 두 배열의 모양이 같다. 축을 그대로 두고 빼면 각 예측이 모든 표본의 목표와 짝지어져 `[B,B]`가 될 수 있다.
+
+```python
+# ValueCritic.update: run after obs and q_values become tensors.
 values = self(obs).squeeze(-1)
 loss = F.mse_loss(values, q_values)
 self.optimizer.zero_grad()
 loss.backward()
 self.optimizer.step()
+return {"Baseline Loss": ptu.to_numpy(loss)}
 ```
 
-`squeeze(-1)`는 batch가 한 건일 때도 첫 축을 남긴다. `[B,1]`과 `[B]`를 그대로 빼면 `[B,B]`로 broadcast되어 서로 다른 전이의 값까지 비교하기 때문이다.
-
-`MLPPolicy.forward`는 이산 행동에 `Categorical(logits=...)`, 연속 행동에 `Normal(mean, std)`를 반환한다. 연속 행동의 `log_prob`는 `[B,d_a]`이므로 행동 차원을 합쳐 `[B]`로 맞춘다. 기본 PG 손실은 `-(logp * advantage).mean()`이다. `ppo_update`에서는 rollout을 만든 **옛 로그확률을 먼저 고정**하고, 새 로그확률로 `ratio = exp(new_logp - old_logp)`를 계산한다. `min(ratio*A, clip(ratio,1-eps,1+eps)*A)`의 음수를 평균해 최소화한다. PPO의 각 epoch·minibatch에서 `old_logp`를 다시 계산하면 비율이 늘 1에 가까워져 clipping의 의미가 사라진다.
-
-실제 함수에서는 `ptu.from_numpy`가 정수 행동도 float tensor로 바꾼다. 따라서 이산 `Categorical.log_prob`에 넘길 때는 `.long()`으로 되돌리고, 연속 `Normal.log_prob`에서만 행동 차원을 합친다. 두 경우 모두 `logp`, `advantages`, `old_logp`를 `[B]`로 맞춰 곱한다.
+Critic이 없으면 반환 추정치를, critic만 있으면 반환에서 가치 추정치를 뺀 값을 actor에 준다. GAE를 쓰면 TD 잔차를 뒤에서부터 합산한다. 아래 `keep`은 다음 인덱스도 같은 궤적일 때 1이다. 따라서 나란히 붙인 다른 궤적의 첫 상태나 advantage가 마지막 전이의 계산에 들어오지 않는다.
 
 ```python
-dist = self.forward(obs)                      # obs: [B, d_s]
-logp = dist.log_prob(actions.long() if self.discrete else actions)
-if not self.discrete:
-    logp = logp.sum(dim=-1)                   # [B, d_a] -> [B]
-pg_loss = -(logp * advantages).mean()
-ratio = torch.exp(logp - old_logp)            # PPO, [B]
-clipped = torch.clamp(ratio, 1 - eps, 1 + eps)
-ppo_loss = -torch.minimum(ratio * advantages,
-                          clipped * advantages).mean()
+def _estimate_advantage(self, obs, rewards, q_values, terminals):
+    if self.critic is None:
+        return q_values
+    with torch.no_grad():
+        values = self.critic(ptu.from_numpy(obs)).squeeze(-1)
+        values = ptu.to_numpy(values)
+    if self.gae_lambda is None:
+        return q_values - values
+
+    keep = 1.0 - terminals
+    next_values = np.append(values[1:], 0.0)
+    deltas = rewards + self.gamma * keep * next_values - values
+
+    advantages = np.empty_like(rewards, dtype=np.float32)
+    running = 0.0
+    for i in reversed(range(len(rewards))):
+        running = deltas[i] + self.gamma * self.gae_lambda * keep[i] * running
+        advantages[i] = running
+    return advantages
 ```
 
-`PGAgent.update`에서 PPO용 옛 로그확률은 epoch 루프에 들어가기 전에 한 번 계산한다. 각 minibatch에서 상태·행동·advantage·옛 로그확률에 같은 인덱스를 적용한다. 정규화를 사용하는 과제 구현에서는 기본 PG는 전체 batch를, PPO는 현재 minibatch를 기준으로 정규화한다.
+<details><summary>시간 제한에서 bootstrap하면서 다음 episode를 섞지 않으려면?</summary><p>$d_t$를 실제 종료 표시, $c_t$를 수집 중단까지 포함한 rollout 경계 표시라 두자. $\delta_t=r_t+\gamma(1-d_t)V(s_{t+1})-V(s_t)$, $\widehat A_t=\delta_t+\gamma\lambda(1-c_t)\widehat A_{t+1}$로 계산한다. 시간 제한에서는 $d_t=0,c_t=1$이므로 중단 직전 전이의 다음 관측으로 가치를 계산하고, 이후 잔차는 잇지 않는다. 스타터의 단일 `terminal` 배열에는 이 두 표시를 복원할 정보가 없다.</p></details>
+
+### 3. Actor의 분포와 정책 갱신
+
+`MLPPolicy.forward`는 이산 행동에 `Categorical`, 연속 행동에 대각 Gaussian을 사용한다. 단일 관측을 한 건의 batch로 넣은 뒤 첫 축만 제거한다. 그래서 CartPole에서 행동은 `shape == ()`인 정수 NumPy 값, 연속 제어에서는 `[d_a]` 벡터다. 두 경우 모두 `env.action_space.shape`와 맞는다.
+
+```python
+def forward(self, obs):
+    if self.discrete:
+        return distributions.Categorical(logits=self.logits_net(obs))
+    return distributions.Normal(self.mean_net(obs), self.logstd.exp())
+
+@torch.no_grad()
+def get_action(self, obs):
+    sample = self(ptu.from_numpy(obs[None])).sample()
+    return ptu.to_numpy(sample[0])
+```
+
+코드를 직접 작성할 때는 `MLPPolicy`에 아래 `action_log_probs`를 두면 PG, PPO, 옛 로그확률 계산에 같은 로직을 쓸 수 있다. `ptu.from_numpy`가 행동도 float tensor로 바꾸므로 이산 인덱스는 정수로 되돌린다. `Normal`은 행동 성분마다 로그밀도를 내므로 마지막 축을 합해 전이당 하나의 로그밀도를 만든다.
+
+```python
+def action_log_probs(self, obs, actions):
+    dist = self(obs)
+    if self.discrete:
+        return dist.log_prob(actions.long())
+    return dist.log_prob(actions).sum(dim=-1)
+
+# In PGAgent._calculate_log_probs, before any PPO epoch.
+with torch.no_grad():
+    logp = self.actor.action_log_probs(ptu.from_numpy(obs), ptu.from_numpy(actions))
+return ptu.to_numpy(logp)
+```
+
+Actor의 `update`와 `ppo_update`에는 각각 아래 중 해당하는 손실을 사용한다. 입력은 스타터에서 이미 tensor로 바뀌어 있다. PPO의 `old_logp`는 수집 정책의 로그확률이고, `logp`는 현재 파라미터로 계산한다.
+
+```python
+# MLPPolicyPG.update
+logp = self.action_log_probs(obs, actions)
+loss = -(logp * advantages).mean()
+```
+
+```python
+# MLPPolicyPG.ppo_update
+logp = self.action_log_probs(obs, actions)
+ratio = torch.exp(logp - old_logp)
+clipped = ratio.clamp(1 - ppo_cliprange, 1 + ppo_cliprange)
+loss = -torch.minimum(ratio * advantages, clipped * advantages).mean()
+```
+
+두 함수 모두 `self.optimizer.zero_grad()` → `loss.backward()` → `self.optimizer.step()` 순으로 갱신한다. 스타터의 로그 키인 `"Actor Loss"`와 `"PPO Loss"`에는 각각 `ptu.to_numpy(loss)`를 넣는다.
+
+### 4. 한 batch를 몇 번 갱신하는가
+
+기본 PG는 `self.actor.update(obs, actions, advantages)`를 한 번 호출한다. 정규화 설정을 켰다면 그 전에 전체 batch의 평균을 빼고 `std() + 1e-6`으로 나눈다. PPO에서는 epoch마다 순서를 섞되 관측, 행동, advantage, 옛 로그확률에 같은 인덱스를 적용한다. PPO의 정규화 기준은 현재 minibatch다.
 
 ```python
 old_logp = self._calculate_log_probs(obs, actions)
@@ -191,27 +282,8 @@ for _ in range(self.n_ppo_epochs):
         )
 ```
 
-Actor를 갱신한 뒤 `baseline_gradient_steps`만큼 `critic.update(obs, q_values)`를 실행한다. 가치망의 회귀 목표는 반환 추정치이고, 방금 정규화한 advantage는 actor에만 전달한다.
+Actor 갱신 뒤 critic이 있다면 `baseline_gradient_steps`만큼 `self.critic.update(obs, q_values)`를 실행하고 마지막 critic 로그를 `info`에 합친다. Actor는 advantage로 행동 확률을 바꾸고, critic은 반환 추정치로 상태 가치를 배운다.
 
-GAE는 flatten한 batch에서도 `terminals[i]`가 episode 끝을 표시하면 뒤에서 계산할 수 있다. `values` 끝에 0을 붙이고 `advantages`를 길이 `B+1`의 0으로 시작한다. 다음을 역순으로 반복한 뒤 마지막 dummy를 버린다.
-
-```python
-mask = 1 - terminals[i]
-delta = rewards[i] + gamma * mask * values[i+1] - values[i]
-advantages[i] = delta + gamma * gae_lambda * mask * advantages[i+1]
-```
-
-이 코드는 rollout의 끝을 가치 0의 경계로 처리한다. 실제 종료와 수집 중단을 구분하는 구현에서는 두 마스크의 역할도 나눈다. **Bootstrap은 실제 종료에서**, **GAE의 재귀는 rollout 경계에서** 끊는다.
-
-<details><summary>시간 제한에서 bootstrap하면서 다음 episode의 보상은 섞지 않으려면?</summary><p>$d_t$를 실제 종료 표시, $c_t$를 실제 종료·시간 제한·수집 중단을 포함한 rollout 경계 표시라 두자. 그러면 $\delta_t=r_t+\gamma(1-d_t)V(s_{t+1})-V(s_t)$, $\widehat A_t=\delta_t+\gamma\lambda(1-c_t)\widehat A_{t+1}$로 계산한다. 시간 제한에서는 $d_t=0,c_t=1$이므로 마지막 다음 상태의 가치는 쓰되 이후 episode의 잔차는 합치지 않는다. 이때 $s_{t+1}$은 reset한 초기 관측이 아니라 중단 직전의 마지막 관측이어야 한다. 스타터의 단일 `terminal` 배열만으로 이 구분을 복원할 수는 없다.</p></details>
-
-| 구성 | 확인할 항목 | 흔한 오류 |
-| --- | --- | --- |
-| 궤적 수집 | 상태·행동·보상·종료 길이의 정렬 | 마지막 상태를 행동 배열과 같은 길이로 취급 |
-| 반환 계산 | 전체 반환과 reward-to-go의 시간 인덱스 | 과거 보상이나 할인 지수를 잘못 포함 |
-| 가치함수 | 예측과 목표의 batch 차원 | 정책 손실로 가치망이 우연히 역전파 |
-| GAE | 역방향 재귀와 종료 마스크 | 진짜 종료 후 다음 가치를 더함 |
-| PPO | 이전 로그확률의 고정, 비와 clip | 업데이트 중 이전 정책 값을 새로 계산 |
-| 평가 | 누적 환경 단계와 여러 episode | 업데이트 횟수만 가로축으로 사용 |
+<details><summary>두 개의 rollout으로 GAE의 경계 처리를 확인하려면?</summary><p>가치가 모두 0이고, 연결한 보상이 `[1, 2, 10]`, 종료 표시가 `[0, 1, 1]`이라고 하자. $\gamma=0.9,\lambda=0.5$이면 출력은 `[1.9, 2, 10]`이다. 보상 10은 두 번째 rollout에 있으므로 앞 rollout의 시점 0과 1에 영향을 주지 않는다.</p></details>
 
 보고서에는 CartPole의 두 batch 그래프, HalfCheetah의 baseline 손실과 반환, HumanoidStandup의 $\lambda$ 비교, Reacher의 PPO 비교와 각 질문의 해석을 담는다. 직접 실행한 명령과 설정을 기록하고, 실제 결과를 사용한다. 보고서 PDF와 필요한 코드를 묶어 제출하며 영상과 TensorBoard 로그는 제외한다. 과제의 압축 파일 크기 기준은 **20 MB 미만**이다.

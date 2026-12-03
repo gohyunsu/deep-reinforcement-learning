@@ -36,9 +36,12 @@ for i in range(mb_agent.ensemble_size):
 입력을 이어 붙인 벡터는 $x=[s;a]$, 그 정규화는 $\operatorname{norm}(s,a)=(x-\mu_x)/\sigma_x$다. $\mu_x$는 입력 평균이고, $\sigma_x$는 표준편차에 작은 양수를 더해 0으로 나누는 것을 막은 값이다. 나눗셈은 원소별로 한다. 변화량 $\Delta s=s'-s$의 평균과 같은 방식으로 안정화한 표준편차를 $\mu_\Delta,\sigma_\Delta$라 두면
 
 $$
-L_i=\frac1{B d_s}\sum_{j=1}^B\left\|f_i(\operatorname{norm}(s_j,a_j))-
-\frac{s'_j-s_j-\mu_\Delta}{\sigma_\Delta}\right\|_2^2,
-\qquad \hat s'=s+\sigma_\Delta\odot f_i(\operatorname{norm}(s,a))+\mu_\Delta.
+\begin{aligned}
+L_i&=\frac1{B d_s}\sum_{j=1}^B
+ \left\|f_i(\operatorname{norm}(s_j,a_j))
+ -\frac{s'_j-s_j-\mu_\Delta}{\sigma_\Delta}\right\|_2^2,\\
+\hat s'&=s+\sigma_\Delta\odot f_i(\operatorname{norm}(s,a))+\mu_\Delta.
+\end{aligned}
 $$
 
 로 학습하고 다음 상태를 복원한다. $j$는 batch의 표본 인덱스, $\odot$는 원소별 곱이다. `MSELoss`는 batch와 상태 차원의 모든 원소를 평균하므로 분모는 $B d_s$다. `get_loss`에서 NumPy 입력을 tensor로 바꾼 뒤의 계산은 다음과 같다.
@@ -71,7 +74,7 @@ return ptu.to_numpy(pred_next_obs)
 
 같은 행동열을 넣어도 모델마다 다음 상태 예측은 다를 수 있다. 각 모델은 자신의 예측 상태에서 다음 단계를 이어 가야 한다. 모든 모델의 상태를 하나로 덮어쓰면 이렇게 다른 미래를 비교하는 효과가 사라진다.
 
-후보 $k$를 모델 $i$로 전개한 시점 $t$의 보상을 $\hat r_t^{i,k}$라 하면 점수는 $\hat J_k=N^{-1}\sum_{i=1}^N\sum_{t=0}^{H-1}\gamma^t\hat r_t^{i,k}$다. 평균은 **후보 축이 아니라 모델 축**으로 낸다. 같은 행동열을 서로 다른 모델이 평가한 결과를 모으는 것이다.
+후보 $k$를 모델 $i$로 전개한 시점 $t$의 보상을 $\hat r_t^{i,k}$라 하고, $\gamma$를 할인율로 두면 점수는 $\hat J_k=N^{-1}\sum_{i=1}^N\sum_{t=0}^{H-1}\gamma^t\hat r_t^{i,k}$다. 과제의 cheetah 환경은 움직이고 난 뒤의 속도를 보상에 쓰므로, `get_reward`에 예측한 **다음 상태**와 그 상태를 만든 행동을 넘긴다. `reshape`로 모델과 후보 축을 합칠 때 두 배열의 순서를 맞춘다. 최종 점수는 모델 축으로 평균해 후보마다 하나씩 남긴다.
 
 ```python
 N, K = self.ensemble_size, self.mpc_num_action_sequences
@@ -117,7 +120,9 @@ for _ in range(self.cem_num_iters):
 return mean[0]
 ```
 
-`axis=0`은 elite 후보를 평균하고 시점과 행동 축은 남긴다. `argpartition`의 결과가 점수순으로 정렬되어 있을 필요는 없으며 상위 $J$개 집합만 맞으면 된다. 마지막에는 최종 Gaussian의 평균 행동열에서 첫 행동을 반환한다. 그다음 실제 상태를 관측하면 후보를 다시 만들어 계획한다.
+`axis=0`은 elite 후보를 평균하고 시점과 행동 축은 남긴다. `argpartition`에서 필요한 것은 상위 $J$개의 인덱스다. 마지막에는 최종 Gaussian 평균의 첫 행동을 반환하고, 실제 관측이 오면 다시 계획한다.
+
+<details><summary>평균을 잘못된 축으로 내면 어떤 결과가 나올까?</summary><p>예를 들어 두 모델이 두 후보에 매긴 누적 점수가 `[[10, 0], [4, 8]]`이면 점수는 후보별로 `[7, 4]`가 되어 첫 후보를 고른다. 여기서는 모델 수와 후보 수가 모두 2라서 `axis=1`로 잘못 평균해도 배열 길이는 2다. 이때 결과는 모델별 평균 `[5, 6]`이고 잘못된 후보가 선택된다.</p></details>
 
 계획 길이 $H$를 늘리면 먼 보상까지 고려하는 대신 모델 오차와 계산량이 늘어난다. 후보 수 $K$를 늘리면 좋은 행동열을 찾을 기회가 많아지지만, 한 번의 평가에는 약 $N\times K\times H$번의 모델 전개가 필요하다. 따라서 허용된 제어 시간 안에서 지평과 후보 수를 조절한다. MPC는 첫 행동 뒤 실제 상태에서 다시 계획해, 처음 예측한 먼 미래를 그대로 따르는 부담을 줄인다.
 
