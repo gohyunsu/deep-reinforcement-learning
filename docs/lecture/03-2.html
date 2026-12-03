@@ -21,23 +21,27 @@
 <p><span class="math-inline">\(n=1\)</span>은 빠르지만 가치망을 많이 믿고, <span class="math-inline">\(n\)</span>이 episode 끝까지 가면 실제 반환을 많이 반영한다. 끝 상태가 진짜 종료라면 마지막 부트스트랩 항은 0이다. 어떤 <span class="math-inline">\(n\)</span>이 좋은지는 과업의 보상 지연과 가치망의 정확도에 따라 달라진다.</p>
 <p><span class="math-inline">\(n=2\)</span>라면 <span class="math-inline">\(\widehat Q_t^{(2)}=r_t+\gamma r_{t+1}+\gamma^2V_\phi(s_{t+2})\)</span>다. 예를 들어 보상 1, 2와 <span class="math-inline">\(V_\phi(s_{t+2})=5\)</span>, <span class="math-inline">\(\gamma=0.9\)</span>를 쓰면 <span class="math-inline">\(1+1.8+4.05=6.85\)</span>다. 한 단계 목표보다 실제 보상 하나를 더 쓰지만, 끝의 가치 추정 오차는 여전히 남는다.</p>
 <details><summary>rollout이 시간 제한으로 잘리면 마지막 가치가 항상 0일까?</summary><p>진짜 종료 상태라면 뒤에 받을 보상이 없으므로 0이다. 단순히 수집 시간을 채워 잘렸고 과업은 계속된다면 다음 상태의 가치를 bootstrap해야 한다. 두 종료 원인을 같은 마스크로 처리하면 가치와 GAE가 왜곡된다.</p></details></div></div></section><section class="slide" id="s09" data-slide="09"><div class="slide-heading"><span class="slide-index">03-2 / 09</span><h2>GAE의 가중 평균과 재귀</h2></div><div class="slide-grid"><figure class="slide-figure"><button type="button" class="slide-image-button" data-zoom-src="../assets/slides/03-2/09.webp" data-zoom-label="03-2장 슬라이드 09: GAE의 가중 평균과 재귀" aria-label="슬라이드 09 이미지 확대"><img src="../assets/slides/03-2/09.webp" alt="03-2장 슬라이드 09: GAE의 가중 평균과 재귀" width="1600" height="900" loading="lazy" decoding="async"><span class="zoom-hint">확대해서 보기 ↗</span></button></figure><div class="explanation"><p>GAE는 앞에서 구한 <span class="math-inline">\(n\)</span>단계 advantage를 여러 길이에 걸쳐 섞는다. <span class="math-inline">\(\lambda\in[0,1]\)</span>가 클수록 긴 추정에 더 많은 비중을 준다. <span class="math-inline">\(T\)</span>를 한 rollout의 끝, <span class="math-inline">\(\delta_t=r_t+\gamma V_\phi(s_{t+1})-V_\phi(s_t)\)</span>를 한 단계 TD 잔차로 두자. 실제 종료 상태의 가치는 0이다. GAE의 잔차 합에서 첫 항을 떼면 재귀식이 나온다.</p>
-<div class="equation">\[\widehat A_t^{\mathrm{GAE}(\gamma,\lambda)}
-=\sum_{l=0}^{T-t-1}(\gamma\lambda)^l\delta_{t+l}
-=\delta_t+\gamma\lambda\widehat A_{t+1}.\]</div>
+<div class="equation">\[\begin{aligned}
+\widehat A_t
+&amp;=\sum_{l=0}^{T-t-1}(\gamma\lambda)^l\delta_{t+l}\\
+&amp;=\delta_t+\gamma\lambda\widehat A_{t+1}.
+\end{aligned}\]</div>
 <p>끝에서 <span class="math-inline">\(\widehat A_T=0\)</span>을 두고 거꾸로 계산한다. 두 잔차가 2와 <span class="math-inline">\(-1\)</span>이고 <span class="math-inline">\(\gamma=0.9\)</span>, <span class="math-inline">\(\lambda=0.5\)</span>이면 첫 advantage는 <span class="math-inline">\(2+0.9\cdot0.5\cdot(-1)=1.55\)</span>다. <span class="math-inline">\(\lambda=0\)</span>이면 첫 잔차 2만 남는다. <span class="math-inline">\(\lambda\)</span>를 높이면 실제 보상을 더 오래 반영해 짧은 추정의 가치 편향을 줄일 수 있고, 보상의 변동도 더 많이 들어온다. <a href="https://arxiv.org/abs/1506.02438">GAE 논문</a></p>
 <p>여러 길이의 반환이 TD 잔차 합으로 바뀌는 이유는 중간 가치항이 소거되기 때문이다. <span class="math-inline">\(\delta_{t+j}=r_{t+j}+\gamma V_\phi(s_{t+j+1})-V_\phi(s_{t+j})\)</span>를 대입하면</p>
-<div class="equation">\[\sum_{j=0}^{n-1}\gamma^j\delta_{t+j}
-=\sum_{j=0}^{n-1}\gamma^j r_{t+j}
-+\gamma^nV_\phi(s_{t+n})-V_\phi(s_t)
-=\widehat A_t^{(n)}.\]</div>
+<div class="equation">\[\begin{aligned}
+\sum_{j=0}^{n-1}\gamma^j\delta_{t+j}
+&amp;=\sum_{j=0}^{n-1}\gamma^j r_{t+j}\\
+&amp;\quad+\gamma^nV_\phi(s_{t+n})-V_\phi(s_t)\\
+&amp;=\widehat A_t^{(n)}.
+\end{aligned}\]</div>
 <p>중간의 <span class="math-inline">\(+\gamma^{j+1}V_\phi(s_{t+j+1})\)</span>는 다음 잔차의 음의 가치항과 지워진다. 남은 길이를 <span class="math-inline">\(H=T-t\)</span>라 하면 <span class="math-inline">\(n&lt;H\)</span>인 추정치의 가중치는 <span class="math-inline">\(w_n=(1-\lambda)\lambda^{n-1}\)</span>이다. 끝에서는 남은 가중치 <span class="math-inline">\(w_H=\lambda^{H-1}\)</span>를 모두 써서 <span class="math-inline">\(\sum_{n=1}^{H}w_n=1\)</span>로 맞춘다. 이제 같은 잔차끼리 모으면</p>
 <div class="equation">\[\begin{aligned}
-\widehat A_t^{\mathrm{GAE}}
-&amp;=(1-\lambda)\sum_{n=1}^{H-1}\lambda^{n-1}\widehat A_t^{(n)}
-+\lambda^{H-1}\widehat A_t^{(H)}\\
+\widehat A_t
+&amp;=(1-\lambda)\sum_{n=1}^{H-1}\lambda^{n-1}\widehat A_t^{(n)}\\
+&amp;\quad+\lambda^{H-1}\widehat A_t^{(H)}\\
 &amp;=\sum_{j=0}^{H-1}\gamma^j\delta_{t+j}
-\underbrace{\sum_{n=j+1}^{H}w_n}_{\lambda^j}
-=\sum_{j=0}^{H-1}(\gamma\lambda)^j\delta_{t+j}.
+\underbrace{\sum_{n=j+1}^{H}w_n}_{\lambda^j}\\
+&amp;=\sum_{j=0}^{H-1}(\gamma\lambda)^j\delta_{t+j}.
 \end{aligned}\]</div>
 <p><span class="math-inline">\(j\)</span>단계 뒤 잔차는 길이가 <span class="math-inline">\(j+1\)</span> 이상인 추정치에만 들어간다. 그 가중치를 더하면 <span class="math-inline">\((1-\lambda)\sum_{n=j+1}^{H-1}\lambda^{n-1}+\lambda^{H-1}=\lambda^j\)</span>가 된다. 이 값에 시간 할인 <span class="math-inline">\(\gamma^j\)</span>를 곱하면 재귀식의 계수 <span class="math-inline">\((\gamma\lambda)^j\)</span>와 일치한다.</p>
 <details><summary>여러 episode를 한 배열에 넣으면 경계를 어떻게 처리할까?</summary><p><span class="math-inline">\(m_t\)</span>를 실제 종료에서만 0인 마스크, <span class="math-inline">\(c_t\)</span>를 다음 줄이 현재 rollout의 연속일 때만 1인 마스크로 두자. 실제 전이의 다음 상태를 <span class="math-inline">\(s&#39;_t\)</span>라 하면 <span class="math-inline">\(\delta_t=r_t+\gamma m_t V_\phi(s&#39;_t)-V_\phi(s_t)\)</span>이고, <span class="math-inline">\(\widehat A_t=\delta_t+\gamma\lambda c_t\widehat A_{t+1}\)</span>다. 시간 제한으로 끊고 reset했다면 <span class="math-inline">\(m_t=1\)</span>, <span class="math-inline">\(c_t=0\)</span>이다. 즉 끊기기 직전의 다음 관측으로 미래 가치를 추정하되, 새 episode의 잔차는 더하지 않는다.</p></details>
