@@ -134,10 +134,10 @@ for (const file of htmlFiles) {
   if (html.includes('Deep RL Guide') || html.includes('개념 전개 펼치기')) fail('Old layout text: ' + file);
   for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const url = match[1];
-    if (/^(?:https?:|mailto:|data:|#)/.test(url)) continue;
+    if (/^(?:https?:|mailto:|data:)/.test(url)) continue;
     const [resource, hash] = url.split('#');
     const relative = resource.split('?')[0];
-    const target = path.resolve(path.dirname(file), relative);
+    const target = relative ? path.resolve(path.dirname(file), relative) : file;
     if (!target.startsWith(docs + path.sep) || !fs.existsSync(target)) fail('Broken local link: ' + file + ' -> ' + url);
     if (hash && target.endsWith('.html')) {
       const linked = fs.readFileSync(target, 'utf8');

@@ -9,7 +9,6 @@ const root = path.resolve(import.meta.dirname, '..');
 const docs = path.join(root, 'docs');
 const title = 'Deep Reinforcement Learning';
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'content/manifest.json'), 'utf8'));
-const slideCount = manifest.reduce((total, chapter) => total + chapter.pages, 0);
 const assignments = JSON.parse(fs.readFileSync(path.join(root, 'content/assignments.json'), 'utf8'));
 const figures = {
   '02-1:25': ['mdp-loop.svg', '정책의 행동과 환경의 전이가 만드는 MDP의 한 단계'],
@@ -66,6 +65,7 @@ function withMath(markdown) {
     '<div class="equation">\\[' + escapeHtml(tokens[Number(index)].formula) + '\\]</div>');
   html = html.replace(/@@MATHINLINE(\d+)@@/g, (_, index) =>
     '<span class="math-inline">\\(' + escapeHtml(tokens[Number(index)].formula) + '\\)</span>');
+  html = html.replace(/<table>[\s\S]*?<\/table>/g, table => '<div class="table-scroll">' + table + '</div>');
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   if (/@@MATH(?:BLOCK|INLINE)\d+@@/.test(html)) throw new Error('Unreplaced math token');
   return html;
@@ -97,7 +97,7 @@ function shell(pageTitle, body, prefix) {
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="description" content="Deep Reinforcement Learning — 슬라이드별 한국어 학습 가이드">' +
     '<title>' + escapeHtml(pageTitle) + ' · ' + title + '</title>' +
-    '<link rel="stylesheet" href="' + prefix + 'assets/site.css">' +
+    '<link rel="stylesheet" href="' + prefix + 'assets/site.css?v=2">' +
     '<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script></head>' +
     '<body data-prefix="' + prefix + '"><div class="reading-progress" aria-hidden="true"></div>' +
     '<header class="site-header"><a class="brand" href="' + prefix + 'index.html"><span class="brand-mark">π</span>' +
@@ -113,9 +113,9 @@ function shell(pageTitle, body, prefix) {
 }
 function sidebar(current, slideList = '') {
   return '<aside class="sidebar"><a class="sidebar-home" href="../index.html">← 전체 목차</a>' +
+    (slideList ? '<div class="sidebar-label sidebar-label-slides">이 장의 슬라이드</div><nav aria-label="슬라이드 목차" class="slide-nav">' + slideList + '</nav>' : '') +
     '<div class="sidebar-label">강의</div><nav aria-label="강의 목록" class="chapter-nav">' + chapterNav(current) + '</nav>' +
     '<div class="sidebar-label">과제</div><nav aria-label="과제 목록" class="chapter-nav">' + assignmentNav(current) + '</nav>' +
-    (slideList ? '<div class="sidebar-label sidebar-label-slides">이 장의 슬라이드</div><nav aria-label="슬라이드 목차" class="slide-nav">' + slideList + '</nav>' : '') +
     '</aside>';
 }
 function writeIndex() {
@@ -126,20 +126,23 @@ function writeIndex() {
     '<div class="card-arrow">과제 살펴보기 <span>↗</span></div></a>').join('');
   const body = '<main class="home-main"><section class="home-hero"><div class="eyebrow">' + title + '</div>' +
     '<h1>상태와 행동에서<br><em>정책 학습의 직관</em>까지</h1>' +
-    '<p>순차 의사결정에서 모방학습, 정책경사, 가치학습, 보상학습, 계층적 RL과 실제 로봇 전이까지. 슬라이드 한 장씩 원리와 수식을 따라가며 연구 사례로 연결한다.</p>' +
+    '<p>지금 고른 행동이 다음에 마주할 상황을 바꾼다면, 무엇을 기준으로 선택해야 할까? 이 질문에서 출발해 정책을 학습하고, 배운 정책으로 게임과 로봇 제어 문제를 푸는 과정을 따라간다.</p>' +
     '<div class="hero-actions"><a class="primary-button" href="lecture/01-1.html">처음부터 읽기 <span>→</span></a>' +
-    '<span>' + chapters.length + '개 장 · ' + slideCount + '개 슬라이드</span></div><div class="hero-formula">\\[\\pi^*=\\arg\\max_\\pi\\;\\mathbb E_\\pi\\!\\left[\\sum_{t=0}^{\\infty}\\gamma^t r_t\\right]\\]</div></section>' +
-    '<section class="learning-path"><div class="section-kicker">학습 경로</div><h2>개념에서 알고리즘으로</h2>' +
+    '<a href="#lectures">강의 목차</a><a href="#exam-practice">시험 대비</a><a href="#assignments">과제</a></div>' +
+    '<figure class="hero-formula">\\[\\pi^*\\in\\arg\\max_\\pi\\;\\mathbb E_\\pi[G_0]\\]' +
+    '<figcaption>' + inlineMath('정책 $\\pi$를 실행해 얻는 [반환 $G_0$](lecture/02-1.html#s16)의 평균을 가장 크게 하는 정책이 $\\pi^*$다.') +
+    '</figcaption></figure></section>' +
+    '<section id="lectures" class="learning-path"><h2>강의 목차</h2>' +
     '<div class="path-line"><span>순차 결정</span><b>→</b><span>모방학습</span><b>→</b><span>정책경사</span><b>→</b><span>가치학습</span><b>→</b><span>Model-based RL</span><b>→</b><span>보상학습</span><b>→</b><span>Skill·HRL</span><b>→</b><span>Sim-to-real</span></div>' +
     '<div class="overview-grid">' + chapterCards('') + '</div></section>' +
-    '<section class="learning-path midterm-home"><h2>시험 대비</h2>' +
+    '<section id="exam-practice" class="learning-path midterm-home"><h2>시험 대비</h2>' +
     '<p class="midterm-home-intro">범위별 연습 문제를 풀고, 답과 해설에서 관련 강의와 과제로 돌아갈 수 있다.</p>' +
     '<div class="overview-grid">' +
     '<a class="overview-card card-blue" href="midterm/index.html"><div class="overview-card-top"><span>3 SETS</span><span>174문항</span></div><h3>중간고사 연습</h3><p>Model-based RL 이전 강의와 HW1–3</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
     '<a class="overview-card card-blue" href="final/index.html"><div class="overview-card-top"><span>FINAL PRACTICE</span><span>' + finalSets.reduce((total, set) => total + set.tf.length + set.mc.length + set.short.length, 0) + '문항</span></div><h3>기말고사 연습</h3><p>Model-based RL부터 생성 모델까지 · HW4–7</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
     '<a class="overview-card card-teal" href="midterm/models.html"><div class="overview-card-top"><span>MODEL MAP</span><span>4개 계열</span></div><h3>주요 모델 비교</h3><p>학습 데이터, 업데이트 방식, 강점과 한계를 한눈에 정리</p><div class="card-arrow">비교표 보기 <span>↗</span></div></a>' +
     '</div></section>' +
-    '<section id="assignments" class="learning-path"><div class="section-kicker">ASSIGNMENTS</div><h2>과제로 연결하기</h2>' +
+    '<section id="assignments" class="learning-path"><h2>과제 가이드</h2>' +
     '<div class="overview-grid">' + assignmentCards + '</div></section>' +
     '<section class="home-note"><h2>읽는 방법</h2><p>각 슬라이드 이미지 옆에 기본 설명이 바로 보인다. 추가 의문과 예외는 필요한 곳에서만 펼쳐 읽을 수 있다. 이미지를 눌러 수식과 그림을 확대하고, 관련 과제는 슬라이드 하단에서 이어서 볼 수 있다.</p></section>' +
     '<footer class="site-footer">' + title + '</footer></main>';
@@ -165,8 +168,7 @@ function writeLecture(chapter, index) {
       '" data-zoom-label="' + escapeHtml(chapter.id + '장 슬라이드 ' + slide.number + ': ' + slide.title) +
       '" aria-label="슬라이드 ' + slide.number + ' 이미지 확대"><img src="' + image + '" alt="' +
       escapeHtml(chapter.id + '장 슬라이드 ' + slide.number + ': ' + slide.title) +
-      '" loading="lazy" decoding="async"><span class="zoom-hint">확대해서 보기 ↗</span></button>' +
-      '<figcaption>슬라이드 ' + slide.number + '</figcaption></figure>' +
+      '" width="1600" height="900" loading="lazy" decoding="async"><span class="zoom-hint">확대해서 보기 ↗</span></button></figure>' +
       '<div class="explanation">' + withMath(slide.markdown) + figureHtml + '</div></div>' + footer + '</section>';
   }).join('');
   const previous = chapters[index - 1], next = chapters[index + 1];
@@ -184,6 +186,12 @@ function writeLecture(chapter, index) {
 function writeAssignment(assignment) {
   const source = fs.readFileSync(path.join(root, 'content/assignments', assignment.file), 'utf8');
   const content = source.replace(/^# .+\r?\n/, '').trim();
+  const sections = [];
+  const article = withMath(content).replace(/<h2>([\s\S]*?)<\/h2>/g, (_, heading) => {
+    const id = 'part-' + (sections.length + 1);
+    sections.push('<a href="#' + id + '">' + heading + '</a>');
+    return '<h2 id="' + id + '">' + heading + '</h2>';
+  });
   const related = assignment.slides.map(ref => {
     const [id, number] = ref.split(':');
     const chapter = chapters.find(item => item.id === id);
@@ -192,10 +200,11 @@ function writeAssignment(assignment) {
       ' · ' + escapeHtml(slide.title) + ' ↗</a>';
   }).join('');
   const body = '<div class="layout">' + sidebar(assignment.id) + '<main class="lecture-main">' +
-    '<section class="lecture-hero assignment-hero"><div class="eyebrow">ASSIGNMENT GUIDE</div><h1>' +
-    escapeHtml(assignment.title) + '</h1><div class="lecture-intro"><p>' + escapeHtml(assignment.short) +
-    '</p></div></section><article class="assignment-content explanation">' + withMath(content) +
-    '</article><nav class="assignment-related"><h2>연결되는 슬라이드</h2><div>' + related +
+    '<section class="lecture-hero assignment-hero"><h1>' + escapeHtml(assignment.title) + '</h1>' +
+    '<nav class="reading-links" aria-label="과제 목차">' + sections.join('') +
+    '<a href="#related-slides">연결되는 슬라이드</a></nav></section>' +
+    '<article class="assignment-content explanation">' + article +
+    '</article><nav id="related-slides" class="assignment-related"><h2>연결되는 슬라이드</h2><div>' + related +
     '</div></nav><footer class="site-footer">' + title + '</footer></main></div>';
   fs.writeFileSync(path.join(docs, 'assignments', assignment.id + '.html'), shell(assignment.title, body, '../'));
 }
