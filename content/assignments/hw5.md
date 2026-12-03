@@ -18,7 +18,7 @@ y&=r+\gamma(1-d)Q_{\bar\theta}(s',\arg\max_bQ_\theta(s',b)).
 \end{aligned}
 $$
 
-첫 항은 관측 전이의 Bellman 오차다. 두 번째 항은 **같은 상태의 모든 행동**을 log-sum-exp로 모아 기록 행동의 Q를 뺀다. 이 과제의 `dqn_loss`는 다음 행동을 online 망에서 고르고 target 망에서 평가하므로, $\alpha=0$도 단순히 CQL 정규화가 빠진 **Double-DQN식 TD 학습**이다. `torch.logsumexp(qa_t_values, dim=1)`은 `[B]`이고 `q_t_values`도 `[B]`여야 한다.
+첫 항은 관측 전이의 Bellman 오차다. 두 번째 항은 같은 상태에서 전체 행동의 Q를 모아 기록 행동의 Q를 뺀다. $\alpha=0$이면 벌점이 사라져 Double-DQN 방식으로 TD 학습을 한다. 아래 코드는 `CQLCritic.update`의 유일한 TODO에 들어간다. 스타터가 입력을 tensor로 변환하고 행동을 `long`으로 바꾼 뒤 호출하므로 그대로 `dqn_loss`에 넘긴다.
 
 ```python
 dqn_loss, qa_t_values, q_t_values = self.dqn_loss(
@@ -29,7 +29,7 @@ cql_loss = (q_t_logsumexp - q_t_values).mean()
 loss = dqn_loss + self.cql_alpha * cql_loss
 ```
 
-`logsumexp`를 전체 batch와 행동 축에 한꺼번에 적용하거나, 기록 행동의 Q 대신 다음 상태 Q를 빼면 목적식이 달라진다. `cql_loss`는 로그의 `CQL Loss`, `q_t_logsumexp`와 `q_t_values`는 각각 `OOD q-values`와 `Data q-values`의 계산에도 쓰인다. 다만 `OOD q-values` 로그는 **진짜 데이터 밖 행동의 평균 Q**가 아니라 log-sum-exp 통계량이다.
+`qa_t_values`의 열은 행동이고 행은 서로 다른 전이다. `dim=1`로 열을 모으면 `[B]`가 남아, `[B]`인 기록 행동 값과 행별로 뺄 수 있다. 이 계산에서 나온 변수는 뒤의 로깅에서도 쓴다. `CQL Loss`는 `cql_loss`, `Data q-values`는 `q_t_values`의 평균, `OOD q-values`는 **전체 행동**을 포함한 `q_t_logsumexp`의 평균이다. 스타터는 합산한 `loss`로 optimizer를 갱신하고 학습률 스케줄을 진행한다.
 
 한 상태의 행동 Q가 `[2,0]`이고 기록된 행동의 Q가 2라면 벌점은 $\log(e^2+1)-2=\log(1+e^{-2})\approx0.127$이다. 기록된 행동의 Q가 0이면 $\log(e^2+1)\approx2.127$로 커진다. 같은 식을 $-\log\operatorname{softmax}(Q(s,\cdot))_a$로도 쓸 수 있다. 즉 기록된 행동에 비해 다른 행동을 높게 평가할수록 벌점이 커진다. 이 상대적 조정만으로 각 Q가 참값 이하가 되는 것은 아니다.
 
@@ -47,7 +47,7 @@ $$
 
 <details><summary>벌점이 양수이면 모든 Q값을 낮추는 것 아닐까?</summary><p>모든 행동 Q에 같은 상수 $k$를 더하면 $\log\sum_b e^{q_b+k}-(q_a+k)=\log\sum_b e^{q_b}-q_a$로 벌점이 그대로다. 전체 값을 낮추는 것만으로는 이 항을 줄일 수 없다. 데이터 행동보다 다른 행동을 얼마나 높게 평가했는지가 핵심이다.</p></details>
 
-코드에서도 두 항 모두 현재 Q망에 연결되어야 한다. `q_t_values`를 `detach()`한 뒤 빼면 기록 행동의 Q를 높이는 gradient가 사라져 목적식이 달라진다. `qa_t_values`가 `[B,5]`이므로 `dim=1`은 행동 축이고, 뒤의 `mean()`이 표본 평균이다. 예를 들어 `[B,1]`인 기록 Q를 `[B]`인 `logsumexp`에서 빼면 broadcasting으로 `[B,B]`가 될 수 있어, 값뿐 아니라 모양도 확인한다.
+`detach()`하는 값은 `dqn_loss` 안의 TD 목표다. CQL의 `q_t_values`를 끊으면 바로 위 미분의 지시 함수 항이 사라진다. 손으로 확인할 때는 두 표본의 Q를 `[[2, 0], [2, 0]]`, 기록 행동을 `[0, 1]`로 두자. 앞서 구한 벌점 0.127과 2.127을 평균한 약 1.127이 나와야 한다. `q_t_values`에 열 축이 남아 `[B,1]`이면 빼기에서 `[B,B]`로 잘못 펼쳐질 수 있으므로 결과의 모양도 확인한다.
 
 ## 3. Random과 Expert의 역설을 해석하기
 

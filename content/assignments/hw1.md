@@ -44,123 +44,161 @@ $$
 
 $I$는 $d_a$차원 항등행렬, $\|\cdot\|_2$는 유클리드 길이, $\log(2\pi\sigma^2)$의 $\pi$는 원주율이다. 오른쪽 두 번째 항은 $\theta$에 무관하므로 평균 행동의 제곱오차를 최소화하는 것과 같은 최적점이다. 실제 실행에서는 정책이 자기 행동으로 훈련과 다른 상태를 만들 수 있어 rollout 반환도 평가한다.
 
-구현은 공통 MLP 생성 → 정책의 행동·학습 함수 → 궤적 수집 유틸리티 → replay buffer → BC 에이전트 → trainer 순서로 연결하면 의존성을 따라 검증하기 쉽다. $B$를 한 batch의 시연 수, $d_s$와 $d_a$를 상태·행동 벡터 차원이라 하자. 관측 batch의 모양이 $B\times d_s$라면 정책 평균은 $B\times d_a$이어야 하고, 행동과 전문가 목표의 단위·범위가 같아야 한다.
+### 정책 TODO · MLP, 분포, 행동, 손실
 
-### 점검할 연결
-
-1. 환경에서 얻은 관측이 정책 입력과 같은 차원인가?
-2. 정책에서 나온 행동이 환경의 행동 범위를 만족하는가?
-3. replay buffer가 상태와 그때의 전문가 행동을 같은 인덱스로 보관하는가?
-4. 평가할 때 탐색·훈련용 잡음을 실수로 더하지 않는가?
-5. 훈련·평가의 반환을 같은 종료 조건으로 계산하는가?
-
-시연의 팔 목표 위치가 $a^*=0.6$인데 정책 평균이 $\mu_\theta(s)=0.2$라면 오차는 $-0.4$다. 제곱오차를 줄이는 갱신은 평균을 $0.6$ 쪽으로 옮긴다. 이 비교가 의미 있으려면 예측과 시연이 같은 단위여야 한다. 행동을 정규화해 학습했다면 환경에 전달할 때는 그 변환을 되돌린다.
-
-<details><summary>훈련 손실이 낮은데 행동이 늘 경계값에 붙는다면?</summary><p>먼저 정책이 낸 원래 값과 환경에 전달한 값을 비교한다. 행동 단위를 잘못 복원하거나 Gaussian의 표준편차가 크면 많은 표본이 범위를 벗어나 clip될 수 있다. tanh를 쓰는 경우에는 변환 전 값이 큰지 확인한다. 시연과 정책 출력의 단위, 표본의 분산, 범위 변환을 차례로 살피면 포화가 생기는 위치를 찾을 수 있다.</p></details>
-
-### 코드 흐름: 시연에서 정책 업데이트까지
-
-`utils.rollout_trajectory`는 `reset` 뒤 **현재** 관측으로 행동을 구하고, `step`이 돌려준 다음 관측과 보상을 같은 시점의 전이로 저장한다. `rollout_trajectories`는 한 궤적의 길이가 아니라 모은 전체 단계 수가 `min_timesteps_per_batch` 이상일 때 멈춘다. `replay_buffer.sample_random_data`는 다섯 배열에서 **동일한 무작위 인덱스**를 써야 상태와 행동의 짝이 유지된다.
-
-`pytorch_util.build_mlp`의 TODO는 숨은 층마다 입력 차원을 갱신하고, 마지막에 행동 차원의 출력층을 붙이는 일이다. 스타터의 활성화 함수 변환과 차원 목록을 이용하면 다음과 같이 쓸 수 있다.
+먼저 `pytorch_util.build_mlp`의 문자열 활성화 변환을 그대로 사용한다. 그 아래에서 은닉층마다 출력 너비를 `size`로 맞추고, 마지막 선형층만 `output_size`를 출력하게 한다. 은닉층이 0개면 입력에서 출력으로 바로 연결된다.
 
 ```python
-dims = [input_size] + [size] * n_layers + [output_size]
+# build_mlp: after converting the activation arguments to modules.
 layers = []
-for i in range(n_layers):
-    layers.append(nn.Linear(dims[i], dims[i + 1]))
-    layers.append(activation)
-layers.append(nn.Linear(dims[-2], dims[-1]))
-layers.append(output_activation)
+in_features = input_size
+for _ in range(n_layers):
+    layers.extend([nn.Linear(in_features, size), activation])
+    in_features = size
+layers.extend([nn.Linear(in_features, output_size), output_activation])
 return nn.Sequential(*layers)
 ```
 
-숨은 층이 0개이면 입력에서 출력으로 직접 연결된다. `MLPPolicySL.forward`는 평균망의 출력과 `exp(logstd)`로 Gaussian을 만들고, `update`는 전문가 행동의 음의 로그밀도를 최소화한다. 아래 코드에서 `log_prob`의 행동 차원을 먼저 합치고 batch 평균을 내는 순서가 중요하다.
-
-`Independent`처럼 행동 차원을 이미 묶은 분포는 `log_prob`가 `[batch]`를 반환하므로 다시 `sum(-1)`하지 않는다. 분산도 학습하려면 `logstd`를 optimizer 매개변수에 포함한다.
-
-`bc_trainer.train_agent`는 버퍼에서 `train_batch_size`개를 뽑아 `BCAgent.train`으로 전달한다. 여기서 `batch_size`는 **새 rollout 수집량**, `train_batch_size`는 **한 gradient step의 표본 수**다. 수집과 학습에 쓰는 두 크기는 서로 다를 수 있다.
-
-한 관측 `[d_s]`는 `get_action`에서 `[1,d_s]`로 확장하고, 이미 묶인 관측 `[B,d_s]`는 그대로 둔다. `forward`에서 `[d_a]`인 표준편차는 `[B,d_a]`인 평균에 broadcasting되므로 모든 상태가 행동 차원별 표준편차를 공유한다.
+`MLPPolicySL`의 연속 행동 구현에는 세 함수가 필요하다. 배치 크기를 $B$, 관측과 행동의 차원을 각각 $d_s,d_a$라 하자. `forward`는 $[B,d_s]$에서 $[B,d_a]$인 평균을 얻고, 행동 차원별 표준편차 $[d_a]$를 모든 표본에 적용한다. `Normal.log_prob`의 출력도 $[B,d_a]$이므로 행동 축을 먼저 더하면 표본당 로그밀도가 하나씩 남는다.
 
 ```python
 def forward(self, observation):
-    mean = self.mean_net(observation)          # [B, d_a]
-    std = torch.exp(self.logstd)               # [d_a]
-    return distributions.Normal(mean, std)
+    mean = self.mean_net(observation)
+    return distributions.Normal(mean, self.logstd.exp())
+
+def get_action(self, obs):
+    observation = obs if obs.ndim > 1 else obs[None]
+    with torch.no_grad():
+        dist = self.forward(ptu.from_numpy(observation))
+        action = dist.sample()
+    return ptu.to_numpy(action)
 
 def update(self, observations, actions):
     obs = ptu.from_numpy(observations)
-    acs = ptu.from_numpy(actions)
-    loss = -self.forward(obs).log_prob(acs).sum(-1).mean()
+    expert_actions = ptu.from_numpy(actions)
+    dist = self.forward(obs)
+    loss = -dist.log_prob(expert_actions).sum(dim=-1).mean()
     self.optimizer.zero_grad()
     loss.backward()
     self.optimizer.step()
     return {"Training Loss": ptu.to_numpy(loss)}
 ```
 
-앞의 MSE 유도는 분산을 고정했지만, 이 코드는 `logstd`도 학습한다. 한 행동 차원의 평균을 $\mu$, 표준편차를 $\sigma$, $u=\log\sigma$, 전문가 행동을 $a^*$라 두면 음의 로그밀도는 $\ell=\frac12(a^*-\mu)^2e^{-2u}+u+C$다. $C$는 파라미터에 무관한 상수다. 따라서 $\partial\ell/\partial u=1-(a^*-\mu)^2/\sigma^2$이고, 오차의 절댓값이 현재 표준편차보다 크면 분산을 늘리는 방향의 경사가 생긴다. 평균의 회귀와 분산 조절을 함께 하므로 단순 MSE와 완전히 같은 학습은 아니다.
+`get_action`은 관측 하나에도 batch 축을 붙이며 결과가 $[1,d_a]$다. 아래 rollout에서 환경에 넘길 때만 그 축을 없앤다. DAgger에서는 관측 전체에 질의하므로 $[T,d_a]$를 그대로 보존한다. $T$는 궤적의 단계 수다.
 
-`get_action`은 위 분포에서 표본을 뽑아 NumPy 배열로 반환한다. 호출자가 단일 행동 `[d_a]`를 기대하면 batch 축을 제거한다. `torch.no_grad()` 안에서는 평가에 불필요한 계산 그래프를 만들지 않는다.
+앞의 제곱오차 유도는 분산을 고정했지만, 스타터의 optimizer에는 `logstd`도 들어 있다. 한 행동 차원에서 $u=\log\sigma$라고 놓으면, 평균 $\mu$와 전문가 행동 $a^*$에 대한 음의 로그밀도는 $\ell=(a^*-\mu)^2e^{-2u}/2+u+C$다. $C$는 $\mu,u$와 무관하다. 따라서 $\partial\ell/\partial u=1-(a^*-\mu)^2/\sigma^2$다. 오차의 절댓값이 현재 표준편차보다 크면 이 기울기가 음수가 되어, 경사 하강은 표준편차를 늘리는 방향으로 움직인다.
+
+### 수집 TODO · `utils.py`와 `replay_buffer.py`
+
+`rollout_trajectory`에서 관측을 저장한 뒤 행동을 고른다. `step`이 끝난 뒤의 `ob`는 다음 관측이며, 방금 실행한 행동과 같은 인덱스에 놓인다. 종료 판단은 `steps += 1` 뒤에 한다. 스타터의 영상 저장 코드는 반복문에서 행동을 고르기 전에 그대로 실행한다.
 
 ```python
-with torch.no_grad():
-    dist = self.forward(ptu.from_numpy(observation))
-    action = ptu.to_numpy(dist.sample())
+# rollout_trajectory
+ob, _ = env.reset()
+obs, acs, rewards, next_obs, terminals, image_obs = [], [], [], [], [], []
+steps = 0
+while True:
+    # Keep the starter's optional rendering block here.
+    obs.append(ob)
+    ac = np.asarray(policy.get_action(ob)).reshape(env.action_space.shape)
+    acs.append(ac)
+
+    ob, rew, terminated, truncated, _ = env.step(ac)
+    steps += 1
+    next_obs.append(ob)
+    rewards.append(rew)
+
+    rollout_done = terminated or truncated or steps >= max_traj_length
+    terminals.append(rollout_done)
+    if rollout_done:
+        break
+
+return Traj(obs, image_obs, acs, rewards, next_obs, terminals)
 ```
 
-### 수집·샘플링·재라벨링의 TODO
-
-`rollout_trajectory`는 `ob, _ = env.reset()`으로 시작한다. 반복문에서 현재 `ob`를 저장하고 `ac = policy.get_action(ob)`으로 행동을 고른다. `step` 뒤에는 다음 관측과 보상을 기록하고, `terminated or truncated or steps >= max_traj_length`이면 마지막 전이까지 저장한 뒤 멈춘다. 전체 단계가 필요한 `rollout_trajectories`와 고정 개수의 영상이 필요한 `rollout_n_trajectories`는 호출 횟수를 정하는 방식이 다르다.
+이 과제의 `terminal`은 수집을 멈췄다는 표시다. 가치학습에서 그 상태의 후속 보상이 실제로 끊겼는지 판단하는 마스크와 구분한다. `rollout_trajectories`는 마지막 궤적을 다 수집하므로 목표 단계 수를 넘길 수 있다. 영상용 `rollout_n_trajectories`는 궤적 개수로 멈춘다.
 
 ```python
-# rollout_trajectories: stop after at least the requested number of steps.
-while timesteps_this_batch < min_timesteps_per_batch:
-    traj = rollout_trajectory(env, policy, max_traj_length, render)
-    trajs.append(traj)
-    timesteps_this_batch += get_trajlength(traj)
+def rollout_trajectories(env, policy, min_timesteps_per_batch,
+                         max_traj_length, render=False):
+    trajs = []
+    timesteps_this_batch = 0
+    while timesteps_this_batch < min_timesteps_per_batch:
+        traj = rollout_trajectory(env, policy, max_traj_length, render)
+        trajs.append(traj)
+        timesteps_this_batch += get_trajlength(traj)
+    return trajs, timesteps_this_batch
 
-# rollout_n_trajectories: collect exactly ntraj episodes.
-trajs = [
-    rollout_trajectory(env, policy, max_traj_length, render)
-    for _ in range(ntraj)
-]
+def rollout_n_trajectories(env, policy, ntraj, max_traj_length, render=False):
+    return [
+        rollout_trajectory(env, policy, max_traj_length, render)
+        for _ in range(ntraj)
+    ]
 ```
 
-버퍼에서는 서로 다른 전이 `batch_size`개를 뽑는다. 한 번 뽑은 인덱스를 다섯 배열에 그대로 적용해야 같은 전이끼리 짝이 맞는다.
+`ReplayBuffer.sample_random_data`는 서로 다른 인덱스 `batch_size`개를 한 번만 뽑아 모든 배열에 공통으로 적용한다. 상태와 행동을 따로 뽑으면 배열 크기는 맞아도 시연 쌍이 깨진다.
 
 ```python
-# ReplayBuffer.sample_random_data
 idx = np.random.choice(len(self.obs), size=batch_size, replace=False)
-return self.obs[idx], self.acs[idx], self.rews[idx], self.next_obs[idx], self.terminals[idx]
+return (
+    self.obs[idx], self.acs[idx], self.rews[idx],
+    self.next_obs[idx], self.terminals[idx],
+)
 ```
 
-`collect_training_trajectories`는 첫 반복에 저장된 전문가 궤적이 있으면 이를 읽어 새 환경 단계 수 0과 함께 반환한다. 직접 수집할 때는 첫 반복에 `batch_size_initial`, 이후에 `batch_size`를 사용한다. 로깅용 영상은 `rollout_n_trajectories`로 따로 모은다. `train_agent`는 `self.agent.sample(self.params["train_batch_size"])`에서 다섯 배열을 받고, 그중 관측·행동을 `self.agent.train(ob_batch, ac_batch)`에 넘겨 로그를 모은다.
+### Trainer TODO · 초기 시연, minibatch, DAgger 라벨
+
+`BCTrainer.collect_training_trajectories`에서 저장된 전문가 시연을 읽는 첫 반복은 새 환경 단계를 세지 않는다. 직접 수집한다면 첫 반복에는 `batch_size_initial`, 이후에는 `batch_size`를 단계 수 하한으로 사용한다. 이 함수가 별도로 모으는 영상 궤적은 훈련 버퍼에 합치지 않는다.
 
 ```python
-# BCTrainer.do_relabel_with_expert
-for traj in trajs:
-    traj["action"] = expert_policy.get_action(traj["observation"])
-return trajs
+def collect_training_trajectories(self, itr, collect_policy,
+                                  load_initial_expertdata=None):
+    if itr == 0 and load_initial_expertdata is not None:
+        with open(load_initial_expertdata, "rb") as data_file:
+            loaded_trajs = pickle.load(data_file)
+        return loaded_trajs, 0, None
+
+    size_key = "batch_size_initial" if itr == 0 else "batch_size"
+    trajs, envsteps_this_batch = utils.rollout_trajectories(
+        self.env, collect_policy, self.params[size_key], self.params["ep_len"],
+    )
+    train_video_trajs = None
+    if self.log_video:
+        train_video_trajs = utils.rollout_n_trajectories(
+            self.env, collect_policy, MAX_NVIDEO, MAX_VIDEO_LEN, render=True,
+        )
+    return trajs, envsteps_this_batch, train_video_trajs
 ```
 
-DAgger에서는 첫 반복의 전문가 궤적을 읽은 뒤 다음 반복부터 `collect_training_trajectories`가 학습 정책으로 상태를 수집한다. `do_relabel_with_expert`는 궤적의 `observation` 전체를 전문가에게 질의해 `action` 라벨만 교체하고 버퍼에 합친다. 정책이 실행한 행동을 라벨로 남기면 자기 오류를 복제한다. `terminal`은 이 스타터의 **rollout 종료 표시**이므로, 후속 가치학습에서 쓰는 MDP의 실제 종료 마스크와 자동으로 같은 뜻으로 해석하지 않는다.
+`train_agent`는 한 번 수집한 데이터로 여러 gradient step을 수행한다. `train_batch_size`는 그중 한 step에서 꺼낼 시연 쌍의 수다. 지도학습에 필요한 것은 관측과 라벨 행동이므로 나머지 세 배열은 넘기지 않는다.
+
+```python
+def train_agent(self):
+    all_logs = []
+    for _ in range(self.params["num_agent_train_steps_per_iter"]):
+        ob_batch, ac_batch, _, _, _ = self.agent.sample(
+            self.params["train_batch_size"]
+        )
+        all_logs.append(self.agent.train(ob_batch, ac_batch))
+    return all_logs
+
+def do_relabel_with_expert(self, expert_policy, trajs):
+    for traj in trajs:
+        traj["action"] = expert_policy.get_action(traj["observation"])
+    return trajs
+```
+
+`run_training_loop`는 DAgger에서 재라벨링을 마친 뒤에 `add_to_replay_buffer`를 호출한다. 예를 들어 학습 정책의 실수로 로봇이 왼쪽으로 기울었다면, 그 관측은 그대로 두고 균형을 되찾을 전문가의 행동을 라벨로 삼는다. 궤적의 보상은 원래 실행의 결과로 남는다.
 
 ## 3. BC 실험과 숫자의 의미
 
-첫 실험은 **Ant-v4**와 **Walker2d-v4·HalfCheetah-v4·Hopper-v4 중 하나**에서 BC 정책을 평가한다. Ant에서는 전문가 성과의 30% 이상이 구현 점검용 목표다. 전문가 반환은 실행 로그의 Initial_DataCollection_AverageReturn에서 확인한다. 보고할 값은 각 정책 rollout 반환의 평균과 표준편차다. $K$번의 episode 반환을 $R_1,\ldots,R_K$라 하면 $\bar R=K^{-1}\sum_kR_k$이고 표본 표준편차는 $\sqrt{\sum_k(R_k-\bar R)^2/(K-1)}$다. 한 episode만 수집해 놓고 표준편차를 보고할 수는 없다.
+첫 실험은 **Ant-v4**와 **Walker2d-v4·HalfCheetah-v4·Hopper-v4 중 하나**에서 BC 정책을 평가한다. Ant에서는 전문가 성과의 30% 이상이 구현 점검용 목표다. 전문가 반환은 `Initial_DataCollection_AverageReturn`에서 확인한다. 새 정책은 여러 episode의 실제 반환으로 평가한다.
 
-평가 표본 예산이 episode 길이보다 커야 여러 rollout을 얻는다. 예컨대 최대 길이가 1000단계이고 평가 예산이 5000단계이면 대략 다섯 episode를 얻는다. 표에는 환경, 전문가 성과, BC 평균±표준편차, 평가 episode 수, 훈련 데이터 양, 네트워크 크기와 업데이트 수를 함께 적으면 비교가 공정해진다.
+$K$번의 반환을 $R_1,\ldots,R_K$, 평균을 $\bar R=K^{-1}\sum_{k=1}^K R_k$라 하자. 스타터의 `Eval_StdReturn`은 `np.std` 기본값을 사용해 분산의 분모가 $K$다. 유한 표본으로 분산을 추정할 때 쓰는 $K-1$과 구분해 로그 값을 인용한다. 최대 길이 1000인 환경에서 5000단계를 평가하면 최소 다섯 궤적을 모은다. 표에는 평가 episode 수와 seed도 함께 적는다.
 
 **평가 rollout의 화면 한 장과 설명을 보고서에 넣는다.** 실행 영상을 확인하는 이유는 반환 숫자가 포착하지 못하는 이상 행동을 찾기 위해서다. 로봇이 제자리에서 높은 보상을 받거나 초기 몇 단계만 걷고 넘어지는 모습을 보면 보상 함수와 종료 조건을 다시 볼 수 있다.
 
-계산 예로 세 episode의 반환이 90, 100, 110이면 평균은 100이다. $s_R$을 이 반환들의 표본 표준편차라 쓰면 앞서 정의한 $K-1$ 분모의 식에서
-
-$$
-s_R=\sqrt{\frac{(90-100)^2+(100-100)^2+(110-100)^2}{3-1}}=10.
-$$
-
-`100 ± 10`이라고만 쓰면 세 번의 실행 결과인지 여러 시드 평균인지 알기 어려우므로 episode 수와 시드 수도 함께 적는다. 전문가와 BC를 비교할 때 평가 환경의 초기 상태 범위를 같게 맞추는 것도 중요하다.
+반환이 90, 100, 110이라면 평균은 100이고, 스타터의 표준편차는 $\sqrt{(100+0+100)/3}\approx8.16$이다. $K-1$로 나눈 표본 표준편차는 10이다. 전문가와 BC를 비교할 때는 같은 환경과 종료 조건을 적용한다.
 
 ## 4. 하이퍼파라미터 실험
 
@@ -181,11 +219,7 @@ $$
 \{(s,\pi^*(s)):s\sim d_{\pi_k}\}.
 $$
 
-재라벨링 함수는 **학습 정책이 방문한 상태**에서 전문가가 고를 행동을 질의한다. 기존 시연을 다시 학습하는 것과 달리, 정책의 실수로 생긴 낯선 상태까지 훈련 데이터에 넣는 과정이다. 반복마다 추가한 라벨 수와 평가 반환으로 이 교정의 효과를 볼 수 있다.
-
-<details><summary>DAgger 곡선이 매 반복 항상 올라가야 할까?</summary><p>그렇지 않다. 유한한 시연, 정책 최적화 오차, 환경의 무작위성 때문에 평가 반환은 출렁일 수 있다. 여러 반복과 가능한 경우 여러 시드의 경향을 보며 BC와 같은 조건에서 비교한다.</p></details>
-
-차선 중앙의 $s_0$만 배운 BC가 실행 중 왼쪽으로 치우친 $s_1$에 도달했다고 하자. 이때 학습 정책의 행동을 그대로 라벨로 쓰면 잘못된 조향을 반복해서 배울 수 있다. DAgger는 전문가의 $\pi^*(s_1)$을 라벨로 붙여, 이탈한 상태에서 중앙으로 돌아오는 **복구 행동**을 학습하게 한다.
+데이터가 유한하고 환경에 무작위성이 있으므로 평가 반환이 매 반복 오를 필요는 없다. 같은 평가 조건에서 BC 기준선과 비교하고, 반복별 반환과 새로 얻은 전문가 라벨 수를 함께 읽는다.
 
 <details><summary>전문가 라벨을 매 단계 받을 수 없으면?</summary><p>질의 비용이 크면 위험하거나 불확실한 상태를 우선 선택해 사람에게 묻는 방식을 고려할 수 있다. 다만 그 경우 모든 방문 상태에 전문가 라벨을 붙이는 표준 DAgger와 데이터 분포가 달라지므로, 질의 기준과 횟수를 실험에 기록해야 한다.</p></details>
 

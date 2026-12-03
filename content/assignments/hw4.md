@@ -13,11 +13,29 @@ replay batch → target critic으로 y 계산 → critic 손실
 hard 또는 soft target 갱신 → 평가·기록
 ```
 
-`run_hw4.py`에서는 처음 `random_steps` 동안 무작위 행동을 하고, 이후에는 `agent.get_action(observation)`으로 행동을 고른다. `training_starts`부터 replay에서 `batch_size`개를 뽑아 tensor로 바꾸고 `agent.update`에 전달한다.
+### 실행 TODO · `run_hw4.py`
+
+처음 `random_steps` 동안은 환경의 행동공간에서 표본을 뽑는다. 이후의 행동 선택 TODO는 `agent.get_action(observation)`으로 채운다. `training_starts`에 도달하면 두 번째와 세 번째 TODO에서 minibatch를 뽑고 학습한다. 탐색 종료와 학습 시작을 정하는 두 step은 별개다.
+
+```python
+# Action selection
+if step < config["random_steps"]:
+    action = env.action_space.sample()
+else:
+    action = agent.get_action(observation)
+
+# After the starter inserts the transition and handles the episode boundary
+if step >= config["training_starts"]:
+    batch = replay_buffer.sample(config["batch_size"])
+    batch = ptu.from_numpy(batch)
+    update_info = agent.update(**batch, step=step)
+```
+
+버퍼의 키 `observations, actions, rewards, next_observations, dones`는 `update`의 매개변수와 일치한다. 행동은 환경에 넣을 NumPy 배열이며, replay batch를 학습 함수로 넘기기 직전에 tensor로 바꾼다.
 
 환경의 `done`은 실제 종료, `truncated`는 시간 제한이다. 둘 다 rollout을 끝내지만 TD target의 종료 마스크에는 `done`을 쓴다. Reset 뒤의 새 전이는 초기화 함수가 돌려준 관측에서 시작한다.
 
-## 2. Critic: bootstrap과 두 target 갱신
+## 2. Critic의 bootstrap과 target 갱신
 
 한 전이를 $(s,a,r,s',d)$라 쓰자. $d=1$은 실제 종료, $\gamma$는 할인율이다. Online critic의 파라미터는 $\phi$, target critic의 파라미터는 $\bar\phi$, 정책은 $\pi_\theta$다. 먼저 다음 행동 $a'\sim\pi_\theta(\cdot\mid s')$를 뽑아 목표 $y=r+\gamma(1-d)Q_{\bar\phi}(s',a')$를 만든다. Critic은 이 목표를 고정하고 $(Q_\phi(s,a)-y)^2$의 batch 평균을 줄인다. 목표까지 함께 미분하면 ‘현재 예측을 고정된 목표에 맞춘다’는 TD 업데이트가 달라지므로 target은 `no_grad`에서 계산한다.
 
@@ -45,7 +63,7 @@ def entropy(self, action_distribution):
     return -action_distribution.log_prob(action)  # [B]
 ```
 
-`rsample`은 정책 파라미터에서 표본까지 미분 경로를 유지한다. 이 함수는 actor의 엔트로피 학습에도 쓰이므로 그 경로가 필요하다. 반면 critic target 안에서는 전체를 `no_grad`로 감싼다. Pendulum의 엔트로피 학습 실험에서는 구간 $[-1,1]$의 균등분포 값 $\log2\approx0.69$를 기준으로 본다.
+`rsample`은 정책 파라미터에서 표본까지 미분 경로를 유지한다. 엔트로피로 actor를 학습할 때는 분포뿐 아니라 그 분포에서 나온 표본의 변화도 미분한다. Critic target에서는 대괄호 안의 미래 가치를 고정하므로 계산 전체를 `no_grad`로 감싼다. Pendulum의 엔트로피 학습 실험에서는 구간 $[-1,1]$의 균등분포 값 $\log2\approx0.69$를 기준으로 본다.
 
 <details><summary>tanh로 행동을 제한하면 로그밀도는 어떻게 달라질까?</summary><p>변환 전 Gaussian 표본을 $u$, 실제 행동을 $a=\tanh u$라 하자. 변수변환 공식으로 $\log\pi(a\mid s)=\log p_U(u\mid s)-\sum_j\log(1-a_j^2)$다. $p_U$는 변환 전 밀도, $j$는 행동 차원이며 $da_j/du_j=1-a_j^2$가 보정항을 만든다. 스타터의 `TanhTransform`이 이 계산을 맡는다. Gaussian 로그밀도만 사용하면 실제 행동분포와 다른 엔트로피를 최적화하게 된다.</p></details>
 
@@ -90,24 +108,27 @@ if next_qs.ndim == 1:
     next_qs = next_qs[None].expand(self.num_critic_networks, -1)
 ```
 
-이제 critic 업데이트를 연결할 수 있다. 아래 `next_qs`와 `target`은 `[C,B]`이며 $C$는 critic 수다. 보상과 종료 마스크의 앞에 축을 하나 더해 모든 critic에 같은 전이를 적용한다. 엔트로피는 별도 표본으로 추정해도 같은 기대 목표를 주며, 스타터는 `self.entropy`를 재사용한다.
+이제 `update_critic`의 TODO에서 다음 행동을 뽑고 target critic을 호출한다. `next_qs`와 `target_values`는 모두 `[C,B]`이며 $C$는 critic 수다. 보상과 종료 마스크 앞에 축을 하나 더해 모든 critic에 같은 전이를 적용한다. `self.entropy`는 Q 평가와 별도의 행동을 뽑아도 엔트로피의 기댓값은 같다.
 
 ```python
 with torch.no_grad():
-    dist = self.actor(next_obs)
-    next_action = dist.sample()
-    next_qs = self.q_backup_strategy(self.target_critic(next_obs, next_action))
+    next_action_distribution = self.actor(next_obs)
+    next_action = next_action_distribution.sample()
+    next_qs = self.target_critic(next_obs, next_action)
+    next_qs = self.q_backup_strategy(next_qs)
     if self.use_entropy_bonus and self.backup_entropy:
-        next_qs = next_qs + self.temperature * self.entropy(dist)[None]
-    target = reward[None] + self.discount * (1 - done.float()[None]) * next_qs
-q = self.critic(obs, action)
-loss = self.critic_loss(q, target)
+        next_action_entropy = self.entropy(next_action_distribution)
+        next_qs = next_qs + self.temperature * next_action_entropy[None]
+    alive = (1 - done.float())[None]
+    target_values = reward[None] + self.discount * alive * next_qs
+q_values = self.critic(obs, action)
+loss = self.critic_loss(q_values, target_values)
 self.critic_optimizer.zero_grad()
 loss.backward()
 self.critic_optimizer.step()
 ```
 
-`update`는 같은 replay minibatch로 critic을 `num_critic_updates`번 학습한 뒤 actor와 target을 갱신한다. Actor 손실에서 Q를 통과해 미분하더라도 실행하는 optimizer는 actor의 것이다.
+샘플의 실제 종료 여부 `done`이 참이면 두 critic 모두 목표가 즉시 보상으로 돌아간다. `update`의 세 TODO는 같은 minibatch로 critic을 `num_critic_updates`번 학습하고, actor를 한 번 갱신하고, 설정에 맞춰 target을 갱신하는 일이다. Actor 손실에서 Q를 통과해 미분하더라도 실행하는 optimizer는 actor의 것이다.
 
 ```python
 critic_infos = []
@@ -124,7 +145,7 @@ else:
     self.soft_update_target_critic(self.soft_target_update_rate)
 ```
 
-위 블록 다음에 스타터가 critic 로그의 평균을 내고 두 학습률 schedule을 진행한다. `run_hw4.py`에서는 `batch = ptu.from_numpy(replay_buffer.sample(config["batch_size"]))`로 받은 사전의 키가 `update`의 매개변수와 일치한다. `agent.update(**batch, step=step)`으로 전이와 현재 step을 넘길 수 있다.
+이후 스타터가 critic 로그를 평균하고 두 학습률 schedule을 한 번씩 진행한다. 예를 들어 hard 갱신 주기가 10이면 step 19에서는 target을 유지하고 step 20에서는 복사한다. Soft 설정이면 매 step에서 지정한 비율만 반영한다.
 
 ## 5. 실험과 해석의 기준
 

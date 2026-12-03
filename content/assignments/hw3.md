@@ -26,76 +26,96 @@ $\mathcal D$는 replay buffer의 전이 분포다. 계산한 $y_t$는 현재 온
 
 이 과제의 `run_hw3.py`는 `truncated` 전이를 replay에 **넣지 않고** reset하므로, 잘린 마지막 전이에는 TD 목표를 계산하지 않는다. 평가용 `sample_trajectory`는 `terminated or truncated`에서 수집을 멈추고, `terminal` 배열에는 실제 종료인 `terminated`만 기록한다.
 
-구현할 함수의 연결은 다음과 같다.
+### 에이전트 TODO · `dqn_agent.py`
 
-1. **DQNAgent.update_critic:** replay minibatch의 TD target과 critic 손실을 계산하고 최적화한다. 현재 $Q_\theta(s,a)$에서 실제 실행 행동 $a$의 값만 모으고, 목표에는 gradient를 흘리지 않는다.
-2. **DQNAgent.update:** critic을 학습하고 조건에 맞춰 target critic을 갱신한다. 매 minibatch마다 무조건 target을 복사하면 고정 목표의 장점이 줄어든다.
-3. **DQNAgent.get_action:** 이산 행동에서 $\epsilon$-greedy를 구현한다. 무작위 행동과 greedy 행동의 확률, 평가 때의 탐색 설정을 구분한다.
-4. **run_hw3.py의 학습 반복:** 수집, replay 삽입, 학습, 평가, 로그를 연결한다. 환경 단계와 gradient step은 별개로 센다.
-5. **utils.py의 sample_trajectory:** 상태·행동·보상·다음 상태·종료 정보를 같은 시점에 저장한다. terminated와 truncated를 구분해 bootstrap용 done을 저장한다.
+`get_action`은 관측 하나를 batch로 만들고, 무작위 분기와 greedy 분기 모두 길이 1인 정수 tensor를 만든다. 마지막 `.item()`으로 환경에 줄 정수 하나를 얻는다. $\epsilon=1$이면 전부 탐색, $\epsilon=0$이면 전부 greedy다.
 
-CartPole의 설정은 dqn_basic_config.py, Atari Asterix의 설정은 dqn_atari_config.py에서 만든다. replay_buffer.py의 MemoryEfficientReplayBuffer는 겹치는 화면 stack을 매번 복제하는 대신 frame을 저장해 메모리를 아낀다. 새 episode의 첫 관측은 on_reset으로, 이후 frame은 insert로 넣어 서로 다른 episode의 화면이 섞이지 않게 한다.
+```python
+def get_action(self, observation, epsilon=0.02):
+    observation = ptu.from_numpy(np.asarray(observation))[None]
+    with torch.no_grad():
+        if np.random.random() < epsilon:
+            action = torch.randint(
+                self.num_actions, (1,), device=observation.device
+            )
+        else:
+            action = self.critic(observation).argmax(dim=1)
+    return ptu.to_numpy(action).squeeze(0).item()
+```
 
-### 코드 흐름: 한 batch의 TD 업데이트
+`update_critic`에서는 batch 크기를 $B$, 행동 수를 $m$이라 할 때 Q 출력이 $[B,m]$이다. 각 표본의 행동 번호로 열 하나를 골라 $[B]$인 보상 및 종료 마스크와 짝짓는다. `keepdim=True`를 쓰면 다음 행동 번호가 $[B,1]$로 유지되어 바로 `gather`에 넣을 수 있다.
 
-`run_hw3.py`의 순서는 행동 선택, 한 단계 진행, replay 삽입, `learning_starts` 이후의 표본 추출과 갱신이다. CartPole에서는 현재·다음 관측 전체를 버퍼에 넣는다. Atari에서는 reset 때 첫 frame을 `on_reset`으로 알리고, 이후 `insert`에는 다음 관측의 마지막 frame만 준다. 평가용 `sample_trajectory`는 탐색률 0으로 별도 rollout을 만든다.
+```python
+# update_critic: compute the fixed target, then the trainable prediction.
+with torch.no_grad():
+    next_qa_values = self.target_critic(next_obs)  # [B, m]
+    if self.use_double_q:
+        next_action = self.critic(next_obs).argmax(dim=1, keepdim=True)
+    else:
+        next_action = next_qa_values.argmax(dim=1, keepdim=True)
+    next_q_values = next_qa_values.gather(1, next_action).squeeze(1)
+    target_values = reward + self.discount * (1 - done.float()) * next_q_values
 
-환경에서 행동을 실행하고 버퍼에 넣은 다음, `learning_starts`부터 갱신한다. 아래 저장 코드는 일반 replay 분기에 들어간다. Atari용 버퍼에서는 스타터처럼 다음 관측의 마지막 frame만 추가한다.
+qa_values = self.critic(obs)
+q_values = qa_values.gather(1, action.long()[:, None]).squeeze(1)
+loss = self.critic_loss(q_values, target_values)
+```
+
+예를 들어 Q 출력이 `[[1, 4], [7, 2]]`이고 실제 행동이 `[0, 1]`이면 현재 Q는 `[1, 2]`다. 각 행의 최댓값 `[4, 7]`을 쓰면 실행하지 않은 행동의 가치를 갱신하게 된다. `.squeeze(1)`은 $B=1$일 때도 batch 축을 남긴다.
+
+스타터는 이 손실로 gradient를 초기화하고, 역전파·gradient clipping·optimizer step·학습률 갱신을 진행한다. $i$번째 표본의 고정된 목표를 $y_i$라 하면 MSE의 기울기는 $\frac{2}{B}\sum_i(Q_\theta(s_i,a_i)-y_i)\nabla_\theta Q_\theta(s_i,a_i)$다. 그래서 현재 Q는 `no_grad` 밖에서 구한다. `update`는 이 함수를 한 번 실행한 뒤 정해진 step에서만 갱신된 critic을 target으로 복사한다.
+
+```python
+def update(self, obs, action, reward, next_obs, done, step):
+    critic_stats = self.update_critic(obs, action, reward, next_obs, done)
+    if step % self.target_update_period == 0:
+        self.update_target_critic()
+    return critic_stats
+```
+
+### 실행 TODO · `run_hw3.py`
+
+학습 단계에는 탐색 스케줄의 `epsilon`을 넘긴다. 일반 버퍼는 현재·다음 관측을 모두 저장하고, Atari용 버퍼는 다음 관측의 마지막 frame만 저장한다. Atari 분기의 나머지 frame은 이전 단계 또는 reset 때 저장되어 있다. 다음 코드는 스타터에서 비어 있던 부분과 그 주변의 제어 흐름을 보여 준다. Episode 로그는 reset 분기에 그대로 둔다.
 
 ```python
 action = agent.get_action(observation, epsilon)
 next_observation, reward, terminated, truncated, info = env.step(action)
 next_observation = np.asarray(next_observation)
 
-# Inside the regular replay branch, when not truncated.
-replay_buffer.insert(
-    observation=observation, action=action, reward=reward,
-    next_observation=next_observation, done=terminated,
-)
+if not truncated:
+    if isinstance(replay_buffer, MemoryEfficientReplayBuffer):
+        replay_buffer.insert(action, reward, next_observation[-1], terminated)
+    else:
+        replay_buffer.insert(
+            observation=observation, action=action, reward=reward,
+            next_observation=next_observation, done=terminated,
+        )
 
-# After handling the episode boundary, when learning_starts is reached.
-batch = ptu.from_numpy(replay_buffer.sample(config["batch_size"]))
-update_info = agent.update(
-    batch["observations"], batch["actions"], batch["rewards"],
-    batch["next_observations"], batch["dones"], step,
-)
+if terminated or truncated:
+    reset_env_training()
+else:
+    observation = next_observation
+
+if step >= config["learning_starts"]:
+    batch = replay_buffer.sample(config["batch_size"])
+    batch = ptu.from_numpy(batch)
+    update_info = agent.update(
+        batch["observations"], batch["actions"], batch["rewards"],
+        batch["next_observations"], batch["dones"], step,
+    )
 ```
 
-`DQNAgent.update_critic`에서 `[B,m]`인 Q 출력 중 **실행한 행동**만 `gather`해 `[B]`를 만든다. 다음 상태의 행동 선택은 일반 DQN이면 target 망, Double DQN이면 online 망이다. 선택된 행동의 값은 두 경우 모두 target 망에서 읽는다. 아래에서 `done`은 실제 종료 마스크다.
+두 버퍼의 `sample`은 같은 키를 돌려주므로 이후 DQN 코드는 같다. `update`의 매개변수는 `obs, action, reward, next_obs, done`이라 사전 키와 이름이 다르다. 위처럼 각 값을 위치에 맞춰 넘긴다.
+
+### 평가 TODO · `utils.sample_trajectory`
+
+매 단계에 최신 `ob`로 행동을 고른다. 평가는 학습용 탐색 스케줄을 사용하지 않는다. 스타터는 아래 세 줄 다음에 현재 관측, 행동, 보상, 다음 관측, `terminated`를 저장하고 `ob = next_ob`로 진행한다. `rollout_done`이 참이면 마지막 전이를 저장한 뒤 끝난다.
 
 ```python
-with torch.no_grad():
-    target_all = target_critic(next_obs)       # [B, m]
-    selector = critic(next_obs) if double_q else target_all
-    next_action = selector.argmax(dim=1)       # [B]
-    next_q = target_all.gather(1, next_action[:, None])[:, 0]
-    y = reward + gamma * (1 - done) * next_q   # [B]
-q = critic(obs).gather(1, action.long()[:, None])[:, 0]
-loss = mse(q, y)
+ac = agent.get_action(ob, epsilon=0.0)
+next_ob, rew, terminated, truncated, info = env.step(ac)
+rollout_done = terminated or truncated
 ```
-
-`update`는 critic 한 번을 갱신하고 `step % target_update_period == 0`인 시점에 target 망을 복사한다. `get_action`은 확률 $\epsilon$의 무작위 선택과 greedy 선택을 나누며, 반환값은 환경에 넣을 **정수 행동 하나**다. Toy 실험에서는 각 행동을 실행해 받은 보상을 `q_table[action] = reward`에 저장한다. 값의 선택과 평가는 아래처럼 나뉜다.
-
-목표 $y_i$를 고정하면 크기 $B$인 batch의 제곱오차 기울기는 $\nabla_\theta L=\frac{2}{B}\sum_{i=1}^B(Q_\theta(s_i,a_i)-y_i)\nabla_\theta Q_\theta(s_i,a_i)$다. 예측이 목표보다 크면 낮추고, 작으면 높이는 회귀다. 그래서 현재 Q 계산은 `no_grad` 밖에 있어야 하며, target 계산에는 gradient를 연결하지 않는다. `reward`, `done`, `next_q`도 모두 `[B]`여야 전이별 값끼리 계산된다.
-
-```python
-def update(self, obs, action, reward, next_obs, done, step):
-    stats = self.update_critic(obs, action, reward, next_obs, done)
-    if step % self.target_update_period == 0:
-        self.update_target_critic()
-    return stats
-```
-
-`get_action`의 두 분기 모두 환경이 받는 정수 하나로 끝난다. 아래 코드는 이미 관측에 `[None]`을 붙인 줄 다음에 사용한다. Atari에서 batch 축은 frame stack과 별개의 축이다.
-
-```python
-if np.random.random() < epsilon:
-    return int(np.random.randint(self.num_actions))
-with torch.no_grad():
-    return self.critic(observation).argmax(dim=1).item()
-```
-
-평가용 `sample_trajectory`에서도 가장 최근 관측에 `get_action`을 호출하고, `env.step`의 결과를 기록한다. `terminated or truncated`일 때 저장한 마지막 전이까지 포함한 뒤 멈춘다. 배열의 `terminal` 원소에는 `terminated`를 넣어 시간 제한과 실제 종료를 구분한다.
 
 ## 2. Replay, target 망과 탐색
 
@@ -105,7 +125,7 @@ with torch.no_grad():
 
 Atari 화면에서는 한 프레임이 이동 방향을 알려주지 않을 수 있다. grayscale 변환은 색 차원을 줄이고, frame skip은 몇 단계 동안 같은 행동을 유지하며, frame stack은 연속 프레임을 묶어 시간 정보를 일부 되살린다. 화면 입력과 CartPole의 낮은 차원 상태 벡터는 네트워크 입력층이 다르지만 TD 목표의 수학은 같다.
 
-Atari 설정은 $84\times84\times3$ RGB를 $84\times84$ grayscale로 바꾸고, 같은 행동을 4 frame 유지하는 frame skip과 최근 4 frame을 쌓는 frame stack을 사용한다. 스타터 구현에는 이와 함께 학습률 감소 schedule과 gradient norm clipping도 들어 있다. Clipping은 gradient norm이 임계값을 넘을 때 전체 gradient를 같은 방향으로 축소한다. 이런 장치는 알고리즘의 Bellman 목표와 별도로 **최적화의 안정성**을 위한 것이다.
+Atari 설정은 원본 RGB 화면을 $84\times84$ grayscale로 바꾼다. Frame skip으로 같은 행동을 최대 4 frame 유지하고, 최근 네 grayscale frame을 쌓아 $[4,84,84]$ 관측을 만든다. Critic에는 이 관측 앞에 batch 축이 하나 더 붙는다. 스타터 구현에는 이와 함께 학습률 감소 schedule과 gradient norm clipping도 들어 있다. Clipping은 gradient norm이 임계값을 넘을 때 전체 gradient를 같은 방향으로 축소한다. 이런 장치는 알고리즘의 Bellman 목표와 별도로 **최적화의 안정성**을 위한 것이다.
 
 ## 3. Double DQN의 선택·평가 분리
 
@@ -134,15 +154,26 @@ $$
 
 실습에서는 $m=2,4,8,\ldots,1024$로 늘리며 **single-Q와 double-Q의 추정 오차를 같은 그래프에서 비교**한다. 실제 Double DQN의 두 망은 완전히 독립이지 않으므로 toy의 0 기대 오차를 그대로 보장하지는 않는다. 그래프에서 행동 수에 따른 오차 추세와 두 추정의 차이를 설명하면 된다.
 
+`run_ddqn_toy_exp.py`의 세 TODO는 행동별 추정치 저장, single-Q 평가, double-Q 평가다. 한 번 실행해 받은 보상을 해당 행동의 Q로 저장한다. 두 Q 테이블은 각각 새로 표본을 모으므로, 선택에 쓴 양의 잡음이 두 번째 테이블에 그대로 들어가지 않는다.
+
 ```python
+def estimate_q_values(env, q_table):
+    for action in range(env.action_space.n):
+        env.reset()
+        _, reward, _, _, _ = env.step(action)
+        q_table[action] = reward
+    return q_table
+
 def q_learning_value(q_values):
-    greedy = torch.argmax(q_values)
-    return q_values[greedy]
+    action = torch.argmax(q_values)
+    return q_values[action]
 
 def double_q_learning_value(q_values, q_prime_values):
-    greedy = torch.argmax(q_values)
-    return q_prime_values[greedy]
+    action = torch.argmax(q_values)
+    return q_prime_values[action]
 ```
+
+`q_values=[2,-1]`과 `q_prime_values=[-0.5,1.5]`를 넣으면 single은 2, double은 −0.5다. Double에서 두 번째 배열의 최댓값 1.5를 골랐다면 선택·평가를 분리한 것이 아니다.
 
 ## 4. 실험 결과를 해석하는 순서
 

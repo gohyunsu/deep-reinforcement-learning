@@ -8,7 +8,7 @@ L(\theta)&amp;=\mathbb E_{\mathcal D}\left[(Q_\theta(s,a)-y)^2\right]
 +\alpha\,\mathbb E_{\mathcal D}\left[\log\sum_b e^{Q_\theta(s,b)}-Q_\theta(s,a)\right],\\
 y&amp;=r+\gamma(1-d)Q_{\bar\theta}(s&#39;,\arg\max_bQ_\theta(s&#39;,b)).
 \end{aligned}\]</div>
-<p>첫 항은 관측 전이의 Bellman 오차다. 두 번째 항은 <strong>같은 상태의 모든 행동</strong>을 log-sum-exp로 모아 기록 행동의 Q를 뺀다. 이 과제의 <code>dqn_loss</code>는 다음 행동을 online 망에서 고르고 target 망에서 평가하므로, <span class="math-inline">\(\alpha=0\)</span>도 단순히 CQL 정규화가 빠진 <strong>Double-DQN식 TD 학습</strong>이다. <code>torch.logsumexp(qa_t_values, dim=1)</code>은 <code>[B]</code>이고 <code>q_t_values</code>도 <code>[B]</code>여야 한다.</p>
+<p>첫 항은 관측 전이의 Bellman 오차다. 두 번째 항은 같은 상태에서 전체 행동의 Q를 모아 기록 행동의 Q를 뺀다. <span class="math-inline">\(\alpha=0\)</span>이면 벌점이 사라져 Double-DQN 방식으로 TD 학습을 한다. 아래 코드는 <code>CQLCritic.update</code>의 유일한 TODO에 들어간다. 스타터가 입력을 tensor로 변환하고 행동을 <code>long</code>으로 바꾼 뒤 호출하므로 그대로 <code>dqn_loss</code>에 넘긴다.</p>
 <pre><code class="language-python">dqn_loss, qa_t_values, q_t_values = self.dqn_loss(
     ob_no, ac_na, next_ob_no, reward_n, terminal_n
 )
@@ -16,7 +16,7 @@ q_t_logsumexp = torch.logsumexp(qa_t_values, dim=1)
 cql_loss = (q_t_logsumexp - q_t_values).mean()
 loss = dqn_loss + self.cql_alpha * cql_loss
 </code></pre>
-<p><code>logsumexp</code>를 전체 batch와 행동 축에 한꺼번에 적용하거나, 기록 행동의 Q 대신 다음 상태 Q를 빼면 목적식이 달라진다. <code>cql_loss</code>는 로그의 <code>CQL Loss</code>, <code>q_t_logsumexp</code>와 <code>q_t_values</code>는 각각 <code>OOD q-values</code>와 <code>Data q-values</code>의 계산에도 쓰인다. 다만 <code>OOD q-values</code> 로그는 <strong>진짜 데이터 밖 행동의 평균 Q</strong>가 아니라 log-sum-exp 통계량이다.</p>
+<p><code>qa_t_values</code>의 열은 행동이고 행은 서로 다른 전이다. <code>dim=1</code>로 열을 모으면 <code>[B]</code>가 남아, <code>[B]</code>인 기록 행동 값과 행별로 뺄 수 있다. 이 계산에서 나온 변수는 뒤의 로깅에서도 쓴다. <code>CQL Loss</code>는 <code>cql_loss</code>, <code>Data q-values</code>는 <code>q_t_values</code>의 평균, <code>OOD q-values</code>는 <strong>전체 행동</strong>을 포함한 <code>q_t_logsumexp</code>의 평균이다. 스타터는 합산한 <code>loss</code>로 optimizer를 갱신하고 학습률 스케줄을 진행한다.</p>
 <p>한 상태의 행동 Q가 <code>[2,0]</code>이고 기록된 행동의 Q가 2라면 벌점은 <span class="math-inline">\(\log(e^2+1)-2=\log(1+e^{-2})\approx0.127\)</span>이다. 기록된 행동의 Q가 0이면 <span class="math-inline">\(\log(e^2+1)\approx2.127\)</span>로 커진다. 같은 식을 <span class="math-inline">\(-\log\operatorname{softmax}(Q(s,\cdot))_a\)</span>로도 쓸 수 있다. 즉 기록된 행동에 비해 다른 행동을 높게 평가할수록 벌점이 커진다. 이 상대적 조정만으로 각 Q가 참값 이하가 되는 것은 아니다.</p>
 <h3>벌점의 미분이 알려 주는 방향</h3>
 <p>한 상태에서 각 행동의 출력값을 <span class="math-inline">\(q_b=Q_\theta(s,b)\)</span>, 기록된 행동을 <span class="math-inline">\(a\)</span>라 두자. CQL 항 <span class="math-inline">\(\ell=\log\sum_b e^{q_b}-q_a\)</span>를 <span class="math-inline">\(q_b\)</span>로 미분하면</p>
@@ -26,7 +26,7 @@ loss = dqn_loss + self.cql_alpha * cql_loss
 <p>다. <span class="math-inline">\(\mathbf1\{b=a\}\)</span>는 기록 행동이면 1, 아니면 0이다. 경사 하강에서 기록 행동의 Q는 높아지고, 다른 행동의 Q는 현재 softmax 비중에 비례해 낮아지는 방향을 받는다. 데이터 행동이 여러 종류면 이 효과도 기록 빈도에 따라 평균된다. 따라서 CQL은 <strong>출력값 사이의 상대적 크기</strong>를 조정한다. TD 손실이 보상과 연결된 가치의 크기를 함께 정한다.</p>
 <details><summary>벌점이 양수이면 모든 Q값을 낮추는 것 아닐까?</summary><p>모든 행동 Q에 같은 상수 <span class="math-inline">\(k\)</span>를 더하면 <span class="math-inline">\(\log\sum_b e^{q_b+k}-(q_a+k)=\log\sum_b e^{q_b}-q_a\)</span>로 벌점이 그대로다. 전체 값을 낮추는 것만으로는 이 항을 줄일 수 없다. 데이터 행동보다 다른 행동을 얼마나 높게 평가했는지가 핵심이다.</p></details>
 
-<p>코드에서도 두 항 모두 현재 Q망에 연결되어야 한다. <code>q_t_values</code>를 <code>detach()</code>한 뒤 빼면 기록 행동의 Q를 높이는 gradient가 사라져 목적식이 달라진다. <code>qa_t_values</code>가 <code>[B,5]</code>이므로 <code>dim=1</code>은 행동 축이고, 뒤의 <code>mean()</code>이 표본 평균이다. 예를 들어 <code>[B,1]</code>인 기록 Q를 <code>[B]</code>인 <code>logsumexp</code>에서 빼면 broadcasting으로 <code>[B,B]</code>가 될 수 있어, 값뿐 아니라 모양도 확인한다.</p>
+<p><code>detach()</code>하는 값은 <code>dqn_loss</code> 안의 TD 목표다. CQL의 <code>q_t_values</code>를 끊으면 바로 위 미분의 지시 함수 항이 사라진다. 손으로 확인할 때는 두 표본의 Q를 <code>[[2, 0], [2, 0]]</code>, 기록 행동을 <code>[0, 1]</code>로 두자. 앞서 구한 벌점 0.127과 2.127을 평균한 약 1.127이 나와야 한다. <code>q_t_values</code>에 열 축이 남아 <code>[B,1]</code>이면 빼기에서 <code>[B,B]</code>로 잘못 펼쳐질 수 있으므로 결과의 모양도 확인한다.</p>
 <h2>3. Random과 Expert의 역설을 해석하기</h2>
 <p>Expert 데이터에는 좋은 경로가 많지만 그 밖의 행동은 거의 없을 수 있다. TD target에서 그런 행동의 우연히 높은 Q를 고르면, 실제 결과로 교정되지 않은 오류가 전파된다. Random 데이터는 성공적인 행동의 비중이 낮아도 여러 행동의 결과를 담으므로, 이 실험에서는 <span class="math-inline">\(\alpha=0\)</span>이 상대적으로 잘 작동할 수 있다. 높은 성과의 시연과 넓은 coverage가 주는 이점이 서로 다른 것이다.</p>
 <p><span class="math-inline">\(\alpha\)</span>를 키우면 기록에 없는 행동의 높은 Q를 더 강하게 누르지만, 그중 실제로 좋은 행동까지 낮출 수 있다. 벌점이 줄어든 것과 정책이 좋아진 것은 그래서 별도로 평가한다. 평가 반환과 마지막 경로 이미지는 목표에 도달했는지를, 벌점 곡선은 가치 추정이 어떻게 조정되었는지를 보여 준다.</p>
