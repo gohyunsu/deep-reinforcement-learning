@@ -139,7 +139,7 @@ function writeIndex() {
     '<a class="overview-card card-blue" href="final/index.html"><div class="overview-card-top"><span>FINAL PRACTICE</span><span>' + finalSets.reduce((total, set) => total + set.tf.length + set.mc.length + set.short.length, 0) + '문항</span></div><h3>기말고사 연습</h3><p>Model-based RL부터 생성 모델까지 · HW4–7</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
     '<a class="overview-card card-teal" href="midterm/models.html"><div class="overview-card-top"><span>MODEL MAP</span><span>4개 계열</span></div><h3>주요 모델 비교</h3><p>학습 데이터, 업데이트 방식, 강점과 한계를 한눈에 정리</p><div class="card-arrow">비교표 보기 <span>↗</span></div></a>' +
     '</div></section>' +
-    '<section class="learning-path"><div class="section-kicker">ASSIGNMENTS</div><h2>과제로 연결하기</h2>' +
+    '<section id="assignments" class="learning-path"><div class="section-kicker">ASSIGNMENTS</div><h2>과제로 연결하기</h2>' +
     '<div class="overview-grid">' + assignmentCards + '</div></section>' +
     '<section class="home-note"><h2>읽는 방법</h2><p>각 슬라이드 이미지 옆에 기본 설명이 바로 보인다. 추가 의문과 예외는 필요한 곳에서만 펼쳐 읽을 수 있다. 이미지를 눌러 수식과 그림을 확대하고, 관련 과제는 슬라이드 하단에서 이어서 볼 수 있다.</p></section>' +
     '<footer class="site-footer">' + title + '</footer></main>';

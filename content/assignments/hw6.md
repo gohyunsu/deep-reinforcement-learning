@@ -75,27 +75,30 @@ return ptu.to_numpy(pred_next_obs)
 
 후보 $k$를 모델 $i$로 전개한 시점 $t$의 보상을 $\hat r_t^{i,k}$라 하고, $\gamma$를 할인율로 두면 점수는 $\hat J_k=N^{-1}\sum_{i=1}^N\sum_{t=0}^{H-1}\gamma^t\hat r_t^{i,k}$다. 각 모델의 예측을 자기 rollout의 다음 입력으로 써야 이 식의 $i$별 경로가 유지된다. 모델의 상태를 먼저 평균하면 다른 미래들을 하나로 합쳐 버린다.
 
-`evaluate_action_sequences`의 첫 TODO에는 이미 시간축을 읽는 `for step in range(action_sequences.shape[1])`와 `acs = action_sequences[:, step, :]`가 있다. 두 번째 TODO에서 아래 `next_states` 계산을 스타터의 `next_obs`에 대입한다. 과제 환경은 행동 후의 속도로 보상을 계산하므로 `get_reward`에는 예측한 다음 관측과 그 관측을 만든 행동을 넘긴다. 모델과 후보 축을 펼칠 때 두 배열의 순서는 같아야 한다.
+`evaluate_action_sequences`에는 시간축을 도는 `for step`과 그 시점의 행동 `acs`가 이미 주어져 있다. 주석 처리된 `next_obs = ...`를 아래의 `np.stack`으로 채운다. 각 모델에 붙은 `obs[i]`는 후보 $K$개의 현재 관측이다. 과제 환경의 보상은 행동을 실행한 뒤의 속도를 사용하므로, 이어지는 `get_reward`에는 `next_obs`를 넘긴다.
 
 ```python
 N, K = self.ensemble_size, self.mpc_num_action_sequences
-states = np.tile(obs, (N, K, 1))                  # [N, K, d_s]
-scores = np.zeros((N, K), dtype=np.float32)
-for t in range(action_sequences.shape[1]):
-    actions = action_sequences[:, t, :]          # [K, d_a]
-    next_states = np.stack([
-        self.get_dynamics_predictions(i, states[i], actions)
+obs = np.tile(obs, (N, K, 1))                     # [N, K, d_s]
+sum_of_rewards = np.zeros((N, K), dtype=np.float32)
+for step in range(action_sequences.shape[1]):
+    acs = action_sequences[:, step, :]            # [K, d_a]
+    next_obs = np.stack([
+        self.get_dynamics_predictions(i, obs[i], acs)
         for i in range(N)
     ], axis=0)
-    flat_states = next_states.reshape(N * K, -1)
-    flat_actions = np.repeat(actions[None], N, axis=0).reshape(N * K, -1)
-    rewards, _, _ = self.env.get_reward(flat_states, flat_actions)
-    scores += self.discount ** t * rewards.reshape(N, K)
-    states = next_states
-return scores.mean(axis=0)                       # [K]
+    flattened_next_obs = next_obs.reshape(N * K, -1)
+    flattened_acs = np.repeat(acs[None], N, axis=0).reshape(N * K, -1)
+    flattened_rewards, _, _ = self.env.get_reward(flattened_next_obs, flattened_acs)
+    rewards = flattened_rewards.reshape(N, K)
+    sum_of_rewards += self.discount ** step * rewards
+    obs = next_obs
+return sum_of_rewards.mean(axis=0)                # [K]
 ```
 
-Random shooting은 균등하게 뽑은 $K$개 행동열 중 최고 점수의 첫 행동을 쓴다. CEM은 상위 $J$개 elite로 후보 분포를 좁힌다. Elite 행동열을 $A^{(1)},\ldots,A^{(J)}$라 하면 각 시점·행동 성분에서 $\mu=J^{-1}\sum_jA^{(j)}$, $\sigma^2=J^{-1}\sum_j(A^{(j)}-\mu)^2$를 계산한다. 이 평균과 분산은 elite에 Gaussian을 최대우도로 맞춘 값이다. 대각 Gaussian을 쓰므로 시점이나 관절 사이의 공분산은 추정하지 않는다.
+`reshape`한 배열의 $iK+k$번째 줄은 $i$번째 모델과 $k$번째 후보에 대응한다. 행동 배열도 `repeat`로 같은 순서에 놓아야 한다. 이후 `obs = next_obs`가 각 모델의 경로를 다음 단계로 넘긴다.
+
+Random shooting은 균등하게 뽑은 $K$개 행동열 중 최고 점수의 첫 행동을 쓴다. CEM은 상위 $J$개 elite로 후보 분포를 좁힌다. Elite 행동열을 $A^{(1)},\ldots,A^{(J)}$라 하면 각 시점·행동 성분에서 $\mu=J^{-1}\sum_j A^{(j)}$, $\sigma^2=J^{-1}\sum_j(A^{(j)}-\mu)^2$를 계산한다. 이 평균과 분산은 대각 Gaussian을 elite에 최대우도로 맞춘 값이다.
 
 `get_action`에서 처음 만든 균등 후보 `action_sequences`를 아래 반복에 넣는다. `cem_alpha`는 새 통계의 반영 비율이며 제공된 설정은 1이다. 첫 반복에는 이전 Gaussian이 없으므로 elite 통계로 초기화한다.
 
