@@ -1,4 +1,6 @@
-const storageKey='drl-midterm-practice-v1';
+const exam=document.querySelector('[data-exam]');
+const isFinal=exam?.dataset.exam==='final';
+const storageKey=isFinal?'drl-final-practice-v1':'drl-midterm-practice-v1';
 let saved={};
 try{saved=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{saved={}}
 const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify(saved))}catch{}};
@@ -6,10 +8,10 @@ const setPanels=[...document.querySelectorAll('.practice-set')];
 function updateProgress(panel){
   const cards=[...panel.querySelectorAll('.question-card')];
   const done=cards.filter(card=>saved[card.dataset.questionId]!==undefined);
-  const objective=done.filter(card=>card.dataset.type!=='short');
+  const objective=cards.filter(card=>card.dataset.type!=='short');
   const correct=objective.filter(card=>Number(saved[card.dataset.questionId])===Number(card.dataset.answer)).length;
   panel.querySelector('[data-progress-label]').textContent=done.length+' / '+cards.length+' 확인';
-  panel.querySelector('[data-score-label]').textContent='T/F·객관식 정답 '+correct+' / 29';
+  panel.querySelector('[data-score-label]').textContent='T/F·객관식 정답 '+correct+' / '+objective.length;
   panel.querySelector('[data-progress-bar]').style.width=(done.length/cards.length*100)+'%';
 }
 function showResponse(card,value){
@@ -33,7 +35,7 @@ function showResponse(card,value){
   feedback.classList.toggle('is-wrong',!correct);
   feedback.querySelector('[data-result]').textContent=correct
     ? '정답입니다'
-    : '다시 확인하기 · 정답 '+(card.dataset.type==='tf'?(answer===0?'참 (T)':'거짓 (F)'):String.fromCharCode(65+answer));
+    : '다시 확인하기 · 정답 '+(card.dataset.type==='tf'?buttons[answer].textContent:String.fromCharCode(65+answer));
 }
 document.querySelectorAll('.question-card').forEach(card=>{
   const id=card.dataset.questionId;
@@ -77,5 +79,13 @@ document.querySelectorAll('[data-reset]').forEach(button=>button.addEventListene
   });
   persist();updateProgress(panel);
 }));
-const requestedSet=location.hash.match(/^#([abc])-(?:tf|mc|short)$/)?.[1];
-if(requestedSet)activateSet(requestedSet);
+function openLinkedSet(){
+  const target=document.getElementById(location.hash.slice(1));
+  const panel=target?.closest('.practice-set');
+  if(!panel)return;
+  const wasHidden=panel.hidden;
+  activateSet(panel.dataset.set);
+  if(wasHidden)target.scrollIntoView();
+}
+window.addEventListener('hashchange',openLinkedSet);
+openLinkedSet();

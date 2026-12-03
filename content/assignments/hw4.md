@@ -1,6 +1,6 @@
 # 과제 4 · Soft Actor-Critic
 
-연속 행동에서는 모든 후보의 Q값을 열거할 수 없으므로, actor가 행동을 만들고 critic이 그 행동의 가치를 평가한다. 이 과제는 두 망을 연결한 뒤 엔트로피 보너스, actor gradient의 두 계산법, 여러 critic의 backup을 차례로 비교한다. 핵심은 **어느 값으로 목표를 만들고 어느 경로로 gradient를 보낼 것인가**다.
+연속 행동에서는 행동 후보를 모두 열거할 수 없다. SAC는 actor에서 행동을 뽑고 critic으로 평가한다. Critic을 학습할 때에는 다음 상태의 Q가 회귀 목표가 되고, actor를 학습할 때에는 현재 행동의 Q가 그 행동을 개선하는 신호가 된다. 엔트로피 보너스와 두 가지 actor 미분을 이 구분에서 출발해 구현한다.
 
 ## 1. 코드 구조와 한 번의 학습 순서
 
@@ -45,13 +45,13 @@ Pendulum의 첫 sanity run에서는 critic이 예측하는 값의 크기를 살�
 
 ## 3. 엔트로피와 actor 손실
 
-정책 엔트로피는 $\mathcal H(\pi(\cdot\mid s))=\mathbb E_{a\sim\pi}[-\log\pi(a\mid s)]$다. 엔트로피 계수를 $\alpha\ge0$라 하면 actor는 replay의 상태에서 $\mathbb E_a[Q_\phi(s,a)]+\alpha\mathcal H(\pi(\cdot\mid s))$를 높인다. 코드의 `temperature`가 $\alpha$에 해당한다. 다음 상태에서도 같은 보너스를 받을 것으로 평가하는 soft target은
+상태 $s$에서 정책이 행동을 얼마나 넓게 뽑는지는 엔트로피 $\mathcal H(\pi_\theta(\cdot\mid s))=\mathbb E_{a\sim\pi_\theta}[-\log\pi_\theta(a\mid s)]$로 나타낸다. 코드의 `temperature`에 해당하는 $\alpha\ge0$를 곱하면, actor가 높이는 목적은 $\mathbb E_a[Q_\phi(s,a)-\alpha\log\pi_\theta(a\mid s)]$다. 다음 상태의 행동도 같은 기준으로 평가하면 soft target이 나온다.
 
 $$
 y=r+\gamma(1-d)\left[Q_{\bar\phi}(s',a')-\alpha\log\pi_\theta(a'\mid s')\right]
 $$
 
-이다. 엔트로피의 한 표본 추정값이 $-\log\pi$이므로 Q에는 이 값을 **더하고**, 최소화할 actor 손실에서는 뺀다. 두 위치의 부호를 별개로 외울 필요가 없다.
+이 식은 Q와 엔트로피를 같은 $a'$에서 평가한 한 표본 추정이다. 아래 과제 구현은 엔트로피를 별도 표본으로 추정하지만 평균은 같다. Actor 코드의 `loss - self.temperature * entropy`는 위 최대화 목적 전체에 음의 부호를 붙여 최소화한 것이다.
 
 ### 분포와 배열 모양
 
@@ -69,9 +69,19 @@ def entropy(self, action_distribution):
 
 ### 같은 actor 목적을 미분하는 두 경로
 
-상태 $s$와 critic을 고정하고 $F(\theta;s)=\mathbb E_{a\sim\pi_\theta}[Q_\phi(s,a)]$를 미분하자. REINFORCE는 $\nabla_\theta F=\mathbb E_a[Q_\phi(s,a)\nabla_\theta\log\pi_\theta(a\mid s)]$를 쓴다. 표본 행동과 Q는 고정한 채 로그밀도만 미분한다.
+상태 $s$와 critic을 고정하고 $F(\theta;s)=\mathbb E_{a\sim\pi_\theta}[Q_\phi(s,a)]$를 미분하자. 적분형 $F=\int\pi_\theta(a\mid s)Q_\phi(s,a)\,da$에 $\nabla_\theta\pi_\theta=\pi_\theta\nabla_\theta\log\pi_\theta$를 대입하면 $\nabla_\theta F=\mathbb E_a[Q_\phi(s,a)\nabla_\theta\log\pi_\theta(a\mid s)]$다. 즉 REINFORCE에서는 표본 행동과 그 Q를 고정하고 로그밀도만 미분한다.
 
-Reparameterization은 $\theta$와 독립인 잡음 $\xi$에서 $a=f_\theta(s,\xi)$를 만든다. Gaussian에서는 각 성분이 독립인 표준정규 잡음 $\xi$에 평균 $\mu_\theta(s)$와 표준편차 $\sigma_\theta(s)$를 적용해 $f_\theta=\mu_\theta+\sigma_\theta\odot\xi$로 쓴다. $\odot$는 원소별 곱이다. 미분과 기대값을 교환할 수 있으면 $\nabla_\theta F=\mathbb E_\xi[\nabla_\theta Q_\phi(s,f_\theta(s,\xi))]$다. 이번에는 **Q의 행동 미분을 거쳐 actor까지** 경사가 이어져야 한다.
+Reparameterization은 평균 $\mu_\theta(s)$와 표준편차 $\sigma_\theta(s)$에 독립 표준정규 잡음 $\xi$를 적용해 행동 $a=f_\theta(s,\xi)=\mu_\theta(s)+\sigma_\theta(s)\odot\xi$를 만든다. $\odot$는 원소별 곱이다. Tanh 정책에서는 여기에 tanh를 한 번 더 적용한다. 미분과 기대값을 교환할 수 있다고 가정하면, 잡음의 분포는 $\theta$와 무관하므로 연쇄법칙을 적용할 수 있다.
+
+$$
+\nabla_\theta F
+=\mathbb E_\xi[
+   (D_\theta f_\theta(s,\xi))^{\mathsf T}
+   \nabla_a Q_\phi(s,a)\vert_{a=f_\theta(s,\xi)}
+ ].
+$$
+
+$D_\theta f_\theta$는 파라미터 변화에 따른 행동의 Jacobian이다. 이번에는 Q의 행동 미분을 거쳐 actor까지 경사가 이어져야 한다.
 
 ```python
 def actor_loss_reinforce(self, obs):

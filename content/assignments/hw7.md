@@ -36,7 +36,15 @@ $$
 
 ### 입력 차원과 단계별 점수
 
-`PGAgent.__init__`에서 `RewardPredictor`의 `input_size`를 `ob_dim + ac_dim`으로 지정한다. 점수는 관측과 그때 취한 행동에 모두 의존한다. `predict_rewards`에서 batch 크기를 $B$, 궤적 길이를 $T$, 관측·행동 차원을 각각 $d_s,d_a$라 하면, 펼친 관측은 `[B*T, d_s]`이고 행동은 `[B*T, d_a]`다. 스타터가 이미 두 배열을 tensor로 변환하므로 마지막 축에서 이어 붙이고, 아래처럼 시점당 스칼라를 얻는다.
+`PGAgent.__init__`의 TODO는 한 시점의 관측과 행동을 붙였을 때의 입력 너비다.
+
+```python
+self.reward_predictor = RewardPredictor(
+    input_size=ob_dim + ac_dim, n_layers=2, layer_size=64, learning_rate=1e-4
+)
+```
+
+`predict_rewards`에서 batch 크기를 $B$, 궤적 길이를 $T$, 관측·행동 차원을 각각 $d_s,d_a$라 하자. 스타터가 관측을 `[B*T,d_s]`, 행동을 `[B*T,d_a]` tensor로 펼쳐 둔다. TODO에서 두 배열의 마지막 축을 이어 붙여 보상망에 넘기면 `[B*T,1]`인 점수를 얻는다. 원래의 batch와 시간축을 복원하면 각 시점의 보상을 꺼낼 수 있다.
 
 ```python
 # RewardPredictor.predict_rewards: flattened inputs are already tensors.
@@ -49,7 +57,7 @@ rewards = rewards_flat.reshape(batch_size, n_frames)
 
 ### 쌍별 확률, 안정적인 loss, optimizer
 
-아래는 `predict_preferences`가 기본적으로 확률을 반환하는 인터페이스를 유지하면서, 손실에서는 logits인 궤적 점수에 `F.log_softmax`를 직접 적용하는 구현이다. 확률을 먼저 반올림된 0으로 만든 뒤 로그를 취할 위험을 줄인다. 각 궤적에서 `sum(dim=1)`은 시간축을, `stack(..., dim=1)`은 두 궤적을 나란히 놓는 열을 뜻한다.
+`predict_preferences`의 TODO에서 `sum(dim=1)`로 각 궤적의 시간축을 합하고, `stack(..., dim=1)`으로 두 점수를 한 행의 두 열에 놓는다. 기본 호출은 스타터와 같이 확률을 반환한다. 아래 구현은 손실을 구할 때만 `return_logits=True`로 점수를 받아 `F.log_softmax`를 적용한다. 이렇게 하면 작은 확률이 0으로 반올림된 뒤 로그에 들어가는 일을 피할 수 있다.
 
 ```python
 def predict_preferences(self, obs1, acts1, obs2, acts2, *, return_logits=False):

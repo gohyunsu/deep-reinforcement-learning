@@ -1,6 +1,6 @@
 # 과제 6 · Dynamics model과 MPC
 
-이 과제에서는 환경의 다음 상태를 예측하는 모델을 학습하고, 그 모델로 여러 행동열의 미래 보상을 비교한다. 별도의 actor 신경망은 없다. 현재 상태에서 계획한 행동열 중 **첫 행동만 실행하고 다시 계획**하는 MPC가 정책 역할을 한다. 모델 정확도, 행동열을 평가하는 계산 예산, 계획 지평이 성능을 함께 결정한다.
+이 과제에서는 환경의 다음 상태를 예측하는 모델을 학습한다. MPC는 현재 관측에서 여러 행동열을 그 모델로 전개해 보상이 높은 후보를 찾고, 첫 행동만 실행한다. 다음 실제 관측이 들어오면 같은 절차를 반복한다.
 
 ## 1. 파일과 데이터의 흐름
 
@@ -8,17 +8,22 @@
 
 `model_based_agent.py`에서는 `get_loss`로 모델을 학습하고 `get_dynamics_predictions`로 다음 상태를 예측한다. `evaluate_action_sequences`가 이 예측을 반복해 행동열에 점수를 매기면, `get_action`이 현재 실행할 행동을 고른다.
 
-수집 TODO 두 곳은 정책과 최소 단계 수만 다르다. 이 함수는 완전한 rollout을 하나씩 모으므로 반환된 환경 단계 수가 설정값보다 클 수 있다. 버퍼를 갱신하고 전체 데이터의 정규화 통계를 계산한 뒤, 아래의 모델별 갱신을 수행한다.
+`run_hw6.py`의 수집 TODO 두 곳은 호출할 함수가 같고 정책과 최소 단계 수만 다르다. `sample_trajectories`가 rollout을 하나씩 끝까지 모으므로 기록되는 환경 단계 수는 지정한 하한보다 클 수 있다.
 
 ```python
-# In run_hw6.py, choose which policy collects the next batch.
-policy = random_policy if itr == 0 else actor_agent
-min_steps = config["initial_batch_size"] if itr == 0 else config["batch_size"]
-trajs, envsteps_this_batch = utils.sample_trajectories(
-    env, policy, min_steps, ep_len
-)
+if itr == 0:
+    trajs, envsteps_this_batch = utils.sample_trajectories(
+        env, random_policy, config["initial_batch_size"], ep_len
+    )
+else:
+    trajs, envsteps_this_batch = utils.sample_trajectories(
+        env, actor_agent, config["batch_size"], ep_len
+    )
+```
 
-# Inside each dynamics training step, after buffer/statistics updates.
+버퍼에 새 전이를 넣고 정규화 통계를 갱신한 뒤, 안쪽 학습 루프의 TODO를 채운다.
+
+```python
 step_losses = []
 for i in range(mb_agent.ensemble_size):
     batch = replay_buffer.sample(config["train_batch_size"])
@@ -44,25 +49,21 @@ L_i&=\frac1{B d_s}\sum_{j=1}^B
 \end{aligned}
 $$
 
-로 학습하고 다음 상태를 복원한다. $j$는 batch의 표본 인덱스, $\odot$는 원소별 곱이다. `MSELoss`는 batch와 상태 차원의 모든 원소를 평균하므로 분모는 $B d_s$다. `get_loss`에서 NumPy 입력을 tensor로 바꾼 뒤의 계산은 다음과 같다.
+첫 식의 $j$는 batch의 표본 번호다. `MSELoss`가 batch와 상태 차원의 모든 원소를 평균하므로 분모는 $Bd_s$다. 두 번째 식의 $\odot$는 원소별 곱이다. 모델이 예측한 변화량의 단위를 되돌리고 현재 상태를 더하면 다음 상태가 된다.
+
+`get_loss`에는 `obs_acs_normalized`와 `obs_delta_normalized`를 만드는 코드가 이미 있다. TODO의 첫 줄에 선택한 모델의 예측을 넣고, 바로 아래에서 정규화된 변화량끼리 비교한다.
 
 ```python
-obs_acs = torch.cat([obs, acs], dim=-1)
-x = (obs_acs - self.obs_acs_mean) / self.obs_acs_std
-target = (next_obs - obs - self.obs_delta_mean) / self.obs_delta_std
-prediction = self.dynamics_models[i](x)
-loss = self.loss_fn(prediction, target)
-self.optimizer.zero_grad()
-loss.backward()
-self.optimizer.step()
+obs_delta_normalized_hat = self.dynamics_models[i](obs_acs_normalized)
+loss = self.loss_fn(obs_delta_normalized_hat, obs_delta_normalized)
 ```
 
-예측 함수에서는 같은 입력 정규화를 적용한 뒤 출력의 단위를 되돌린다. `x`를 위와 같이 만들고, 아래 계산은 `no_grad` 안에서 수행한다.
+이후 역전파와 optimizer step은 스타터에 있다. `get_dynamics_predictions`도 같은 입력 정규화를 사용한다. `obs_delta_normalized` 한 줄을 채우면 뒤의 역정규화가 그대로 이어진다. 이 함수는 이미 `@torch.no_grad()`로 선언되어 있다.
 
 ```python
-normalized_delta = self.dynamics_models[i](x)
-delta = normalized_delta * self.obs_delta_std + self.obs_delta_mean
-pred_next_obs = obs + delta
+obs_delta_normalized = self.dynamics_models[i](obs_acs_normalized)
+obs_delta = obs_delta_normalized * self.obs_delta_std + self.obs_delta_mean
+pred_next_obs = obs + obs_delta
 return ptu.to_numpy(pred_next_obs)
 ```
 
@@ -72,9 +73,9 @@ return ptu.to_numpy(pred_next_obs)
 
 후보 행동열의 모양은 `[K,H,d_a]`다. $K$는 후보 수, $H$는 계획 지평이다. `evaluate_action_sequences`는 각 후보를 ensemble의 $N$개 모델로 전개해 `[N,K]`의 누적 할인 보상을 계산하고 **모델 축으로 평균**낸다.
 
-같은 행동열을 넣어도 모델마다 다음 상태 예측은 다를 수 있다. 각 모델은 자신의 예측 상태에서 다음 단계를 이어 가야 한다. 모든 모델의 상태를 하나로 덮어쓰면 이렇게 다른 미래를 비교하는 효과가 사라진다.
+후보 $k$를 모델 $i$로 전개한 시점 $t$의 보상을 $\hat r_t^{i,k}$라 하고, $\gamma$를 할인율로 두면 점수는 $\hat J_k=N^{-1}\sum_{i=1}^N\sum_{t=0}^{H-1}\gamma^t\hat r_t^{i,k}$다. 각 모델의 예측을 자기 rollout의 다음 입력으로 써야 이 식의 $i$별 경로가 유지된다. 모델의 상태를 먼저 평균하면 다른 미래들을 하나로 합쳐 버린다.
 
-후보 $k$를 모델 $i$로 전개한 시점 $t$의 보상을 $\hat r_t^{i,k}$라 하고, $\gamma$를 할인율로 두면 점수는 $\hat J_k=N^{-1}\sum_{i=1}^N\sum_{t=0}^{H-1}\gamma^t\hat r_t^{i,k}$다. 과제의 cheetah 환경은 움직이고 난 뒤의 속도를 보상에 쓰므로, `get_reward`에 예측한 **다음 상태**와 그 상태를 만든 행동을 넘긴다. `reshape`로 모델과 후보 축을 합칠 때 두 배열의 순서를 맞춘다. 최종 점수는 모델 축으로 평균해 후보마다 하나씩 남긴다.
+`evaluate_action_sequences`의 첫 TODO에는 이미 시간축을 읽는 `for step in range(action_sequences.shape[1])`와 `acs = action_sequences[:, step, :]`가 있다. 두 번째 TODO에서 아래 `next_states` 계산을 스타터의 `next_obs`에 대입한다. 과제 환경은 행동 후의 속도로 보상을 계산하므로 `get_reward`에는 예측한 다음 관측과 그 관측을 만든 행동을 넘긴다. 모델과 후보 축을 펼칠 때 두 배열의 순서는 같아야 한다.
 
 ```python
 N, K = self.ensemble_size, self.mpc_num_action_sequences

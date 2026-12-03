@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { marked } from 'marked';
-import { sets } from '../content/midterm/questions.mjs';
+import { sets as midtermSets } from '../content/midterm/questions.mjs';
+import { sets as finalSets } from '../content/final/questions.mjs';
 import { groups } from '../content/midterm/models.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -131,10 +132,11 @@ function writeIndex() {
     '<section class="learning-path"><div class="section-kicker">학습 경로</div><h2>개념에서 알고리즘으로</h2>' +
     '<div class="path-line"><span>순차 결정</span><b>→</b><span>모방학습</span><b>→</b><span>정책경사</span><b>→</b><span>가치학습</span><b>→</b><span>Model-based RL</span><b>→</b><span>보상학습</span><b>→</b><span>Skill·HRL</span><b>→</b><span>Sim-to-real</span></div>' +
     '<div class="overview-grid">' + chapterCards('') + '</div></section>' +
-    '<section class="learning-path midterm-home"><div class="section-kicker">MIDTERM PRACTICE</div><h2>중간고사 연습</h2>' +
-    '<p class="midterm-home-intro">Model-based RL 이전의 강의와 HW1·HW2·HW3를 58문항 구성으로 연습한다. 문제를 풀고 해설에서 개념을 다시 확인할 수 있다.</p>' +
+    '<section class="learning-path midterm-home"><h2>시험 대비</h2>' +
+    '<p class="midterm-home-intro">범위별 연습 문제를 풀고, 답과 해설에서 관련 강의와 과제로 돌아갈 수 있다.</p>' +
     '<div class="overview-grid">' +
-    '<a class="overview-card card-blue" href="midterm/index.html"><div class="overview-card-top"><span>3 SETS</span><span>174문항</span></div><h3>문제 풀기</h3><p>세트마다 T/F 25 · 객관식 4 · 단답형 29</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
+    '<a class="overview-card card-blue" href="midterm/index.html"><div class="overview-card-top"><span>3 SETS</span><span>174문항</span></div><h3>중간고사 연습</h3><p>Model-based RL 이전 강의와 HW1–3</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
+    '<a class="overview-card card-blue" href="final/index.html"><div class="overview-card-top"><span>FINAL PRACTICE</span><span>' + finalSets.reduce((total, set) => total + set.tf.length + set.mc.length + set.short.length, 0) + '문항</span></div><h3>기말고사 연습</h3><p>Model-based RL부터 생성 모델까지 · HW4–7</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
     '<a class="overview-card card-teal" href="midterm/models.html"><div class="overview-card-top"><span>MODEL MAP</span><span>4개 계열</span></div><h3>주요 모델 비교</h3><p>학습 데이터, 업데이트 방식, 강점과 한계를 한눈에 정리</p><div class="card-arrow">비교표 보기 <span>↗</span></div></a>' +
     '</div></section>' +
     '<section class="learning-path"><div class="section-kicker">ASSIGNMENTS</div><h2>과제로 연결하기</h2>' +
@@ -202,7 +204,10 @@ const topicNames = {
   '01-1':'강화학습의 문제', '01-2':'모방학습', '02-1':'MDP 기초',
   '02-2':'정책경사', '03-1':'Actor–Critic', '03-2':'GAE·PPO',
   '04-1':'Q-learning·DQN', '05-1':'연속 행동 RL',
-  '05-2':'벤치마크', '06':'Offline RL'
+  '05-2':'벤치마크', '06':'Offline RL', '07-1':'Model-based RL', '07-2':'Dreamer · TD-MPC',
+  '09-1':'AlphaGo · MCTS', '09-2':'보상학습', '10-1':'RLHF · DPO', '10-2':'Skill Discovery',
+  '12-1':'계층적 RL I', '12-2':'계층적 RL II', '13-1':'Sim-to-Real I', '13-2':'Sim-to-Real II',
+  '14-1':'휴머노이드 제어', '14-2':'강화학습을 위한 생성 모델'
 };
 function refHtml(slide, homework) {
   const [id, number] = slide.split(':');
@@ -216,66 +221,83 @@ function midtermNav(current) {
     '<a class="' + (current === 'practice' ? 'is-current' : '') + '" href="index.html">문제 풀기</a>' +
     '<a class="' + (current === 'models' ? 'is-current' : '') + '" href="models.html">주요 모델 비교</a></nav>';
 }
-function renderQuestion(question, setId, index, number) {
+function renderQuestion(question, setId, index, number, english) {
+  const lang = english ? ' lang="en"' : '';
   const id = setId + '-' + question.type + '-' + String(index + 1).padStart(2, '0');
   const topic = topicNames[question.slide.split(':')[0]];
   const meta = '<div class="question-meta"><span>' + String(number).padStart(2, '0') + '</span>' +
     '<span>' + escapeHtml(topic) + '</span>' +
-    (question.homework ? '<span>' + question.homework.toUpperCase() + '</span>' : '') + '</div>';
+    (question.homework ? '<span>' + question.homework.toUpperCase() + '</span>' : '') +
+    (question.skill ? '<span>' + (question.skill === 'code' ? '손코딩' : '수식 유도') + '</span>' : '') + '</div>';
   const choices = question.type === 'short'
     ? '<button type="button" class="reveal-button" data-reveal>답 확인하기</button>' +
-      '<div class="question-feedback" data-feedback hidden><strong>예시 답안</strong><div>' +
+      '<div class="question-feedback" data-feedback hidden><strong>예시 답안</strong><div' + lang + '>' +
       withMath(question.answer) + '</div><p>' + inlineMath(question.explanation) + '</p></div>'
-    : '<div class="answer-options">' + (question.type === 'tf' ? ['참 (T)', '거짓 (F)'] : question.choices)
+    : '<div class="answer-options"' + lang + '>' + (question.type === 'tf'
+      ? (english ? ['True', 'False'] : ['참 (T)', '거짓 (F)']) : question.choices)
       .map((choice, n) => '<button type="button" data-choice="' + n + '">' +
         (question.type === 'mc' ? '<span class="option-letter">' + String.fromCharCode(65 + n) + '</span>' : '') +
-        escapeHtml(choice) + '</button>').join('') + '</div>' +
+        inlineMath(choice) + '</button>').join('') + '</div>' +
       '<div class="question-feedback" data-feedback hidden aria-live="polite"><strong data-result></strong><p>' +
       inlineMath(question.explanation) + '</p></div>';
   const answer = question.type === 'tf' ? (question.answer ? 0 : 1) : question.answer;
   return '<article class="question-card" id="' + id + '" data-question-id="' + id +
-    '" data-type="' + question.type + '" data-answer="' + answer + '" data-slide="' + question.slide +
+    '" data-type="' + question.type + (question.type === 'short' ? '' : '" data-answer="' + answer) + '" data-slide="' + question.slide +
     '" data-homework="' + (question.homework || '') + '">' + meta +
-    '<h3>' + inlineMath(question.prompt) + '</h3>' + choices +
+    '<h3' + lang + '>' + inlineMath(question.prompt) + '</h3>' + choices +
     '<div class="question-ref"><span>다시 읽기</span>' + refHtml(question.slide, question.homework) +
     '</div></article>';
 }
-function writeMidtermPractice() {
+function writePractice(exam, sets) {
+  const english = exam === 'final';
+  const titleText = english ? '기말고사 연습' : '중간고사 연습';
+  const parts = [
+    ['tf', 'T/F', '참 또는 거짓을 고르면 바로 채점한다.'],
+    ['mc', '객관식', '가장 적절한 답을 하나 고른다.'],
+    ['short', '단답형', '종이에 먼저 답을 써 본 뒤 예시 답안과 비교한다.']
+  ];
   const setHtml = sets.map((set, setIndex) => {
-    const parts = [
-      ['tf', 'T/F', '참 또는 거짓을 선택하면 바로 정답과 해설이 나온다.', set.tf, 1],
-      ['mc', '객관식', '보기 하나를 선택한다.', set.mc, 26],
-      ['short', '단답형', '먼저 머릿속이나 종이에 답한 다음 버튼을 눌러 예시 답안을 확인한다.', set.short, 30]
-    ];
+    const total = parts.reduce((count, [type]) => count + set[type].length, 0);
+    const objectiveTotal = set.tf.length + set.mc.length;
+    let number = 0;
     return '<div class="practice-set" data-set="' + set.id + '"' + (setIndex ? ' hidden' : '') + '>' +
-      '<div class="set-heading"><div><div class="eyebrow">' + escapeHtml(set.title) +
-      '</div><h2>58개 소문항</h2></div><button type="button" class="reset-button" data-reset="' + set.id +
-      '">이 세트 다시 풀기</button></div>' +
-      '<div class="set-progress"><div class="progress-copy"><strong data-progress-label>0 / 58 확인</strong>' +
-      '<span data-score-label>T/F·객관식 정답 0 / 29</span></div><div class="progress-track"><span data-progress-bar></span></div></div>' +
-      '<nav class="type-jump" aria-label="문항 유형"><a href="#' + set.id + '-tf">T/F 25</a>' +
-      '<a href="#' + set.id + '-mc">객관식 4</a><a href="#' + set.id + '-short">단답형 29</a></nav>' +
-      parts.map(([type, label, intro, questions, start]) =>
-        '<section class="question-group" id="' + set.id + '-' + type + '"><div class="group-heading"><div class="section-kicker">' +
-        (type === 'tf' ? '01 / 03' : type === 'mc' ? '02 / 03' : '03 / 03') + '</div><h2>' + label +
-        ' <span>' + questions.length + '문항</span></h2><p>' + intro + '</p></div>' +
-        questions.map((q, index) => renderQuestion(q, set.id, index, start + index)).join('') +
+      '<div class="set-heading"><h2>' + escapeHtml(set.title) + '</h2>' +
+      '<button type="button" class="reset-button" data-reset="' + set.id + '">이 세트 다시 풀기</button></div>' +
+      '<div class="set-progress"><div class="progress-copy"><strong data-progress-label>0 / ' + total + ' 확인</strong>' +
+      '<span data-score-label>T/F·객관식 정답 0 / ' + objectiveTotal + '</span></div>' +
+      '<div class="progress-track"><span data-progress-bar></span></div></div>' +
+      '<nav class="type-jump" aria-label="문항 유형">' + parts.map(([type, label]) =>
+        '<a href="#' + set.id + '-' + type + '">' + label + ' ' + set[type].length + '</a>').join('') + '</nav>' +
+      parts.map(([type, label, intro]) =>
+        '<section class="question-group" id="' + set.id + '-' + type + '"><div class="group-heading"><h2>' + label +
+        ' <span>' + set[type].length + '문항</span></h2><p>' + intro + '</p></div>' +
+        set[type].map((question, index) => renderQuestion(question, set.id, index, ++number, english)).join('') +
         '</section>').join('') + '</div>';
   }).join('');
-  const body = '<main class="midterm-main">' + midtermNav('practice') +
-    '<section class="midterm-hero"><div class="eyebrow">MIDTERM PRACTICE</div>' +
-    '<h1>개념을 직접 풀어 보기</h1><p>강화학습의 출발점부터 모방학습, MDP, 정책경사, PPO, DQN, 연속 행동 RL, Offline RL까지. ' +
-    'HW1·HW2·HW3의 핵심 구현과 해석도 함께 묻는다.</p>' +
-    '<div class="coverage-strip"><span>범위: Model-based RL 이전 강의 + HW1–3</span>' +
-    '<span>세트별 T/F 25 · 객관식 4 · 단답형 29</span><span>총 3세트 · 174문항</span></div>' +
-    '<div class="midterm-hero-link"><a href="models.html">주요 모델 비교표 보기 →</a></div></section>' +
+  const navigation = english
+    ? '<nav class="midterm-nav" aria-label="시험 대비 메뉴"><a href="../index.html">← 전체 목차</a>' +
+      '<a href="../midterm/index.html">중간고사 연습</a><a class="is-current" href="index.html" aria-current="page">기말고사 연습</a></nav>'
+    : midtermNav('practice');
+  const intro = english
+    ? 'Model-based RL부터 생성 모델까지의 강의와 HW4–7을 연습한다. 문제는 영어로, 해설은 한국어로 제공한다.'
+    : 'Model-based RL 이전 강의와 HW1–3을 다룬다. 개념 확인부터 수식과 코드까지 세 세트로 연습한다.';
+  const notices = english
+    ? '<details class="exam-notice"><summary>12월 12일 기말고사 안내</summary>' +
+      '<p><strong>12월 12일(토) 10:05–12:00 · 302-209</strong></p>' +
+      '<p>10:05 전에 입실하고, 필기구를 가져와 옆자리를 비워 앉는다. 시험 시작 전에 휴대전화와 스마트워치 등 전자기기의 전원을 끄고 가방에 넣는다. Closed book으로 진행하며 전자기기, AI, 책, 추가 용지는 사용할 수 없다.</p></details>'
+    : '<div class="midterm-hero-link"><a href="models.html">주요 모델 비교표 보기 →</a></div>';
+  const body = '<main class="midterm-main" data-exam="' + exam + '">' + navigation +
+    '<section class="midterm-hero"><h1>' + titleText + '</h1><p>' + intro + '</p>' +
+    '<div class="coverage-strip"><span>세트별 T/F ' + sets[0].tf.length + ' · 객관식 ' + sets[0].mc.length +
+    ' · 단답형 ' + sets[0].short.length + '</span><span>총 ' + sets.length + '세트</span>' +
+    (english ? '<span>수식 유도와 과제 TODO 포함</span>' : '') + '</div>' + notices + '</section>' +
     '<div class="set-tabs" role="tablist" aria-label="연습 세트">' +
     sets.map((set, index) => '<button type="button" role="tab" data-set-button="' + set.id +
       '" aria-selected="' + (index === 0) + '">' + escapeHtml(set.title) + '</button>').join('') +
     '</div><div id="practice-sets">' + setHtml + '</div>' +
     '<footer class="site-footer">' + title + '</footer></main>';
-  fs.writeFileSync(path.join(docs, 'midterm/index.html'),
-    shell('중간고사 연습', body, '../').replace('</body>',
+  fs.writeFileSync(path.join(docs, exam + '/index.html'),
+    shell(titleText, body, '../').replace('</body>',
       '<script defer src="../assets/midterm.js"></script></body>'));
 }
 function writeMidtermModels() {
@@ -312,11 +334,13 @@ function writeMidtermModels() {
 fs.mkdirSync(path.join(docs, 'lecture'), {recursive: true});
 fs.mkdirSync(path.join(docs, 'assignments'), {recursive: true});
 fs.mkdirSync(path.join(docs, 'midterm'), {recursive: true});
+fs.mkdirSync(path.join(docs, 'final'), {recursive: true});
 fs.mkdirSync(path.join(docs, 'assets'), {recursive: true});
 writeIndex();
 chapters.forEach(writeLecture);
 assignments.forEach(writeAssignment);
-writeMidtermPractice();
+writePractice('midterm', midtermSets);
+writePractice('final', finalSets);
 writeMidtermModels();
 const search = chapters.flatMap(chapter => chapter.slides.map(slide => ({
   chapter: chapter.id, chapterTitle: chapter.title, slide: slide.number, title: slide.title,
@@ -324,4 +348,4 @@ const search = chapters.flatMap(chapter => chapter.slides.map(slide => ({
 })));
 fs.writeFileSync(path.join(docs, 'assets/search-index.js'), 'window.GUIDE_SEARCH=' + JSON.stringify(search) + ';\n');
 console.log('Built ' + chapters.length + ' chapters, ' + search.length + ' slides, ' + assignments.length +
-  ' assignments, ' + sets.length + ' midterm sets.');
+  ' assignments, ' + midtermSets.length + ' midterm sets, ' + finalSets.length + ' final sets.');

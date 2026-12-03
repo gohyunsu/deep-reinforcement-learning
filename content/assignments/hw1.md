@@ -46,7 +46,7 @@ $I$는 $d_a$차원 항등행렬, $\|\cdot\|_2$는 유클리드 길이, $\log(2\p
 
 ### 정책 TODO · MLP, 분포, 행동, 손실
 
-먼저 `pytorch_util.build_mlp`의 문자열 활성화 변환을 그대로 사용한다. 그 아래에서 은닉층마다 출력 너비를 `size`로 맞추고, 마지막 선형층만 `output_size`를 출력하게 한다. 은닉층이 0개면 입력에서 출력으로 바로 연결된다.
+`pytorch_util.build_mlp`에서 활성화 함수 이름을 모듈로 바꾸는 부분은 이미 구현되어 있다. 그 아래 TODO에는 은닉층의 선형 변환과 활성화를 차례로 쌓는다. 첫 층의 입력 너비는 `input_size`, 이후에는 직전 층의 출력 너비인 `size`다. 은닉층이 0개면 최종 선형층이 입력을 바로 받는다.
 
 ```python
 # build_mlp: after converting the activation arguments to modules.
@@ -86,7 +86,7 @@ def update(self, observations, actions):
 
 `get_action`은 관측 하나에도 batch 축을 붙이며 결과가 $[1,d_a]$다. 아래 rollout에서 환경에 넘길 때만 그 축을 없앤다. DAgger에서는 관측 전체에 질의하므로 $[T,d_a]$를 그대로 보존한다. $T$는 궤적의 단계 수다.
 
-앞의 제곱오차 유도는 분산을 고정했지만, 스타터의 optimizer에는 `logstd`도 들어 있다. 한 행동 차원에서 $u=\log\sigma$라고 놓으면, 평균 $\mu$와 전문가 행동 $a^*$에 대한 음의 로그밀도는 $\ell=(a^*-\mu)^2e^{-2u}/2+u+C$다. $C$는 $\mu,u$와 무관하다. 따라서 $\partial\ell/\partial u=1-(a^*-\mu)^2/\sigma^2$다. 오차의 절댓값이 현재 표준편차보다 크면 이 기울기가 음수가 되어, 경사 하강은 표준편차를 늘리는 방향으로 움직인다.
+앞의 제곱오차는 분산을 고정했을 때 얻은 식이다. 과제 코드에서는 `logstd`도 학습한다. 한 행동 성분의 표준편차를 $\sigma$, 그 로그를 $u=\log\sigma$라 하면, 음의 로그밀도 $\ell=(a^*-\mu)^2/(2\sigma^2)+\log\sigma+C$는 $\ell=\tfrac12(a^*-\mu)^2e^{-2u}+u+C$가 된다. $\mu$는 예측 평균, $a^*$는 전문가 행동이며 $C$는 두 파라미터와 무관한 상수다. 오차항과 $u$를 각각 미분하면 $\partial\ell/\partial u=-(a^*-\mu)^2e^{-2u}+1$이다. 오차가 현재 표준편차보다 크면 이 표본은 $u$를 올리는 신호를 준다. 실제 갱신은 같은 행동 성분의 여러 표본에서 얻은 신호를 평균한다.
 
 ### 수집 TODO · `utils.py`와 `replay_buffer.py`
 
@@ -136,7 +136,7 @@ def rollout_n_trajectories(env, policy, ntraj, max_traj_length, render=False):
     ]
 ```
 
-`ReplayBuffer.sample_random_data`는 서로 다른 인덱스 `batch_size`개를 한 번만 뽑아 모든 배열에 공통으로 적용한다. 상태와 행동을 따로 뽑으면 배열 크기는 맞아도 시연 쌍이 깨진다.
+`ReplayBuffer.sample_random_data`의 TODO에서는 인덱스 `batch_size`개를 비복원 추출한 뒤 다섯 배열을 같은 인덱스로 자른다. 예를 들어 인덱스가 `[4, 1]`이면 첫 관측은 반드시 원래 4번 전문가 행동과 짝지어야 한다.
 
 ```python
 idx = np.random.choice(len(self.obs), size=batch_size, replace=False)

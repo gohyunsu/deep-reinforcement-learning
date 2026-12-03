@@ -19,5 +19,6 @@
   {"id":"12-2","file":"DRL_12-2_hierarchical_rl.pdf","title":"Hierarchical Reinforcement Learning II","short":"Skill 연결, prior와 모델 계획","pages":69,"color":"amber"},
   {"id":"13-1","file":"DRL_13-1_sim2real.pdf","title":"Sim-to-Real I","short":"현실 격차와 domain randomization","pages":31,"color":"blue"},
   {"id":"13-2","file":"DRL_13-2_sim2real.pdf","title":"Sim-to-Real II","short":"사람 교정, 적응과 로봇 보행","pages":51,"color":"teal"},
-  {"id":"14-1","file":"DRL_14-1_humanoid_rl.pdf","title":"휴머노이드 로봇 제어","short":"보행, 모션 추종과 전신 조작","pages":55,"color":"amber"}
+  {"id":"14-1","file":"DRL_14-1_humanoid_rl.pdf","title":"휴머노이드 로봇 제어","short":"보행, 모션 추종과 전신 조작","pages":55,"color":"amber"},
+  {"id":"14-2","file":"DRL_14-2_generative_models_for_rl.pdf","title":"강화학습을 위한 생성 모델","short":"Decision Transformer, 영상 계획과 World Action Models","pages":42,"color":"blue"}
 ]

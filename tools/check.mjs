@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { sets } from '../content/midterm/questions.mjs';
+import { sets as midtermSets } from '../content/midterm/questions.mjs';
+import { sets as finalSets } from '../content/final/questions.mjs';
 import { groups } from '../content/midterm/models.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -23,7 +24,7 @@ for (const file of files) {
   if (!allowed.has(ext)) fail('Unexpected public file: ' + file);
 }
 const htmlFiles = files.filter(file => file.endsWith('.html'));
-if (htmlFiles.length !== manifest.length + assignments.length + 3)
+if (htmlFiles.length !== manifest.length + assignments.length + 4)
   fail('Unexpected HTML page count: ' + htmlFiles.length);
 let slides = 0;
 for (const chapter of manifest) {
@@ -60,43 +61,67 @@ for (const assignment of assignments) {
       fail('Missing assignment slide link: ' + ref);
   }
 }
-const midtermChapters = manifest.filter(chapter => Number(chapter.id.slice(0, 2)) < 7);
-if (sets.length !== 3) fail('Expected three midterm sets');
-for (const set of sets) {
-  if (set.tf.length !== 25 || set.mc.length !== 4 || set.short.length !== 29)
-    fail('Wrong 58-question exam format: ' + set.id);
-  const questions = [...set.tf, ...set.mc, ...set.short];
-  const coveredChapters = new Set();
-  const coveredHomework = new Set();
-  for (const question of questions) {
-    const [chapterId, slideNo] = question.slide.split(':');
-    const chapter = midtermChapters.find(item => item.id === chapterId);
-    if (!chapter || !Number.isInteger(Number(slideNo)) || Number(slideNo) < 1 ||
-      Number(slideNo) > chapter.pages) fail('Question outside midterm lecture scope: ' + question.slide);
-    coveredChapters.add(chapterId);
-    if (question.homework) {
-      if (!assignments.some(item => item.id === question.homework)) fail('Unknown HW: ' + question.homework);
-      coveredHomework.add(question.homework);
+function checkExam(name, sets, counts, scope, homeworkIds) {
+  const chapters = manifest.filter(scope);
+  const sectionTypes = ['tf', 'mc', 'short'];
+  for (const set of sets) {
+    const covered = new Set();
+    const seenHomework = new Set();
+    const codeHomework = new Set();
+    let derivations = 0;
+    for (const [index, type] of sectionTypes.entries()) {
+      if (set[type].length !== counts[index]) fail('Wrong exam format: ' + name + '/' + set.id);
+      for (const question of set[type]) {
+        const [chapterId, number] = question.slide.split(':');
+        const chapter = manifest.find(item => item.id === chapterId);
+        if (!chapter || !/^\d{2}$/.test(number) || Number(number) < 1 || Number(number) > chapter.pages)
+          fail('Invalid slide: ' + question.slide);
+        const assignment = assignments.find(item => item.id === question.homework);
+        if (question.homework && (!assignment || !homeworkIds.includes(assignment.id)))
+          fail('Assignment outside exam scope: ' + question.homework);
+        if (!scope(chapter) && !assignment?.slides.some(ref => ref.startsWith(chapterId + ':')))
+          fail('Question outside exam scope: ' + question.slide);
+        if (scope(chapter)) covered.add(chapterId);
+        if (assignment) seenHomework.add(assignment.id);
+        if (!question.prompt || !question.explanation) fail('Missing prompt/explanation in ' + set.id);
+        if (type === 'tf' && typeof question.answer !== 'boolean') fail('Bad T/F answer in ' + set.id);
+        if (type === 'mc' &&
+          (question.choices?.length !== 4 || !question.choices.every(Boolean) ||
+          !Number.isInteger(question.answer) || question.answer < 0 || question.answer > 3))
+          fail('Bad multiple choice in ' + set.id);
+        if (type === 'short' && !question.answer) fail('Missing short answer in ' + set.id);
+        if (name !== 'final') continue;
+        if (/[가-힣]/.test(question.prompt + (question.choices ?? []).join('')) ||
+          !/[가-힣]/.test(question.explanation))
+          fail('Final question language mismatch: ' + question.prompt);
+        if (question.skill === 'code') {
+          if (type !== 'short' || !assignment || !question.answer.startsWith('~~~python\n'))
+            fail('Missing final coding answer: ' + question.prompt);
+          codeHomework.add(assignment.id);
+        }
+        if (question.skill === 'derive') derivations++;
+      }
     }
-    if (!question.prompt || !question.explanation) fail('Missing prompt/explanation in ' + set.id);
-    if (question.type === 'tf' && typeof question.answer !== 'boolean') fail('Bad T/F answer in ' + set.id);
-    if (question.type === 'mc' &&
-      (question.choices.length !== 4 || !Number.isInteger(question.answer) ||
-       question.answer < 0 || question.answer > 3)) fail('Bad multiple choice in ' + set.id);
-    if (question.type === 'short' && !question.answer) fail('Missing short answer in ' + set.id);
+    for (const chapter of chapters) if (!covered.has(chapter.id))
+      fail('Missing lecture in set ' + set.id + ': ' + chapter.id);
+    for (const id of homeworkIds) {
+      if (!seenHomework.has(id)) fail('Missing homework in set ' + set.id + ': ' + id);
+      if (name === 'final' && !codeHomework.has(id)) fail('Missing final hand-coding coverage: ' + id);
+    }
+    if (name === 'final' && !derivations) fail('Missing final derivations');
   }
-  for (const chapter of midtermChapters) if (!coveredChapters.has(chapter.id))
-    fail('Missing lecture in set ' + set.id + ': ' + chapter.id);
-  for (const id of ['hw1','hw2','hw3']) if (!coveredHomework.has(id))
-    fail('Missing homework in set ' + set.id + ': ' + id);
+  const page = fs.readFileSync(path.join(docs, name, 'index.html'), 'utf8');
+  if ([...page.matchAll(/class="question-card"/g)].length !== sets.length * counts.reduce((a, b) => a + b) ||
+    !page.includes('T/F ' + counts[0]) || !page.includes('객관식 ' + counts[1]) ||
+    !page.includes('단답형 ' + counts[2])) fail('Exam practice page missing questions/format: ' + name);
 }
-const practice = fs.readFileSync(path.join(docs, 'midterm/index.html'), 'utf8');
-if ([...practice.matchAll(/class="question-card"/g)].length !== sets.length * 58 ||
-  !practice.includes('T/F 25') || !practice.includes('객관식 4') ||
-  !practice.includes('단답형 29')) fail('Midterm practice page missing questions/format');
+if (midtermSets.length !== 3 || finalSets.length !== 2) fail('Wrong number of exam practice sets');
+const afterMidterm = chapter => Number(chapter.id.slice(0, 2)) >= 7;
+checkExam('midterm', midtermSets, [25, 4, 29], chapter => !afterMidterm(chapter), ['hw1', 'hw2', 'hw3']);
+checkExam('final', finalSets, [20, 10, 30], afterMidterm, ['hw4', 'hw5', 'hw6', 'hw7']);
 const home = fs.readFileSync(path.join(docs, 'index.html'), 'utf8');
-if (!home.includes('href="midterm/index.html"') || !home.includes('href="midterm/models.html"'))
-  fail('Midterm pages missing from home');
+if (!['midterm/index.html', 'midterm/models.html', 'final/index.html'].every(page => home.includes('href="' + page + '"')))
+  fail('Exam pages missing from home');
 const models = fs.readFileSync(path.join(docs, 'midterm/models.html'), 'utf8');
 if ([...models.matchAll(/class="model-group"/g)].length !== groups.length ||
   !models.includes('Double DQN') || !models.includes('IQL')) fail('Model comparison incomplete');
@@ -119,4 +144,5 @@ for (const file of htmlFiles) {
 const expectedSlides = manifest.reduce((total, chapter) => total + chapter.pages, 0);
 if (slides !== expectedSlides) fail('Slide total mismatch: ' + slides + ' expected ' + expectedSlides);
 console.log('Checked ' + slides + ' slides, ' + assignments.length + ' assignments, ' + htmlFiles.length +
-  ' pages, ' + (sets.length * 58) + ' midterm questions, lecture/HW coverage and local links.');
+  ' pages, ' + (midtermSets.length * 58) + ' midterm and ' + (finalSets.length * 60) +
+  ' final questions, lecture/HW coverage and local links.');

@@ -86,7 +86,7 @@ $$
 =\delta_t+\gamma\lambda\widehat A_{t+1}.
 $$
 
-마지막 등식을 쓰면 끝에서부터 한 번씩 계산해 모든 시점의 advantage를 얻는다. 실제 종료에서는 다음 상태 가치를 0으로 둔다. 시간 제한으로 수집만 멈췄다면 과업이 계속되는지에 따라 다음 상태 가치로 bootstrap할 수 있다.
+합에서 $l=0$ 항을 떼면 나머지는 $\gamma\lambda$를 곱한 다음 시점의 합이다. 이 성질 덕분에 $\widehat A_T=0$에서 시작해 역순으로 한 번만 훑으면 된다. 실제 종료에서 다음 상태 가치는 0이다. 시간 제한으로 수집만 멈췄다면 해당 전이의 다음 관측으로 bootstrap할 수도 있다. 과제의 경계 처리는 아래 TODO에서 따로 짚는다.
 
 $\lambda=0$이면 한 단계 TD 잔차만 쓰고, $\lambda=1$이면 수집한 구간의 잔차를 끝까지 더한다. 짧은 추정은 가치함수의 오차에 더 의존하고, 긴 추정은 관측 보상이 달라지며 생기는 변동에 더 노출된다.
 
@@ -264,7 +264,15 @@ loss = -torch.minimum(ratio * advantages, clipped * advantages).mean()
 
 ### 4. 한 batch를 몇 번 갱신하는가
 
-기본 PG는 `self.actor.update(obs, actions, advantages)`를 한 번 호출한다. 정규화 설정을 켰다면 그 전에 전체 batch의 평균을 빼고 `std() + 1e-6`으로 나눈다. PPO에서는 epoch마다 순서를 섞되 관측, 행동, advantage, 옛 로그확률에 같은 인덱스를 적용한다. PPO의 정규화 기준은 현재 minibatch다.
+기본 PG 분기에서는 전체 batch로 advantage를 정규화한 뒤 actor를 한 번 갱신한다. 두 TODO는 아래처럼 이어진다. `1e-6`은 모든 advantage가 같은 batch에서도 0으로 나누지 않게 한다.
+
+```python
+if self.normalize_advantages:
+    advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-6)
+info = self.actor.update(obs, actions, advantages)
+```
+
+PPO는 수집 정책의 로그확률을 첫 epoch 전에 한 번 계산한다. Epoch마다 순서를 섞을 때 관측, 행동, advantage, 옛 로그확률에 같은 인덱스를 쓴다. 정규화는 매 minibatch에서 계산한다.
 
 ```python
 old_logp = self._calculate_log_probs(obs, actions)
@@ -282,7 +290,16 @@ for _ in range(self.n_ppo_epochs):
         )
 ```
 
-Actor 갱신 뒤 critic이 있다면 `baseline_gradient_steps`만큼 `self.critic.update(obs, q_values)`를 실행하고 마지막 critic 로그를 `info`에 합친다. Actor는 advantage로 행동 확률을 바꾸고, critic은 반환 추정치로 상태 가치를 배운다.
+PG 분기와 PPO 분기에는 각각 critic 갱신 TODO가 있다. PPO는 critic 사용이 필수이며 PG는 선택이다. 두 곳 모두 같은 batch의 반환 추정치를 회귀 목표로 쓴다.
+
+```python
+if self.critic is not None:
+    for _ in range(self.baseline_gradient_steps):
+        critic_info = self.critic.update(obs, q_values)
+        info.update(critic_info)
+```
+
+`advantages`를 회귀시키면 이미 빼 둔 baseline이나 정규화가 목표에 섞인다. Critic에는 `q_values`, actor에는 `advantages`를 넘기는 이유다.
 
 <details><summary>두 개의 rollout으로 GAE의 경계 처리를 확인하려면?</summary><p>가치가 모두 0이고, 연결한 보상이 `[1, 2, 10]`, 종료 표시가 `[0, 1, 1]`이라고 하자. $\gamma=0.9,\lambda=0.5$이면 출력은 `[1.9, 2, 10]`이다. 보상 10은 두 번째 rollout에 있으므로 앞 rollout의 시점 0과 1에 영향을 주지 않는다.</p></details>
 

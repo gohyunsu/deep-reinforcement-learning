@@ -63,7 +63,7 @@ loss = self.critic_loss(q_values, target_values)
 
 예를 들어 Q 출력이 `[[1, 4], [7, 2]]`이고 실제 행동이 `[0, 1]`이면 현재 Q는 `[1, 2]`다. 각 행의 최댓값 `[4, 7]`을 쓰면 실행하지 않은 행동의 가치를 갱신하게 된다. `.squeeze(1)`은 $B=1$일 때도 batch 축을 남긴다.
 
-스타터는 이 손실로 gradient를 초기화하고, 역전파·gradient clipping·optimizer step·학습률 갱신을 진행한다. $i$번째 표본의 고정된 목표를 $y_i$라 하면 MSE의 기울기는 $\frac{2}{B}\sum_i(Q_\theta(s_i,a_i)-y_i)\nabla_\theta Q_\theta(s_i,a_i)$다. 그래서 현재 Q는 `no_grad` 밖에서 구한다. `update`는 이 함수를 한 번 실행한 뒤 정해진 step에서만 갱신된 critic을 target으로 복사한다.
+스타터는 이 손실을 역전파한 뒤 gradient clipping, optimizer step, 학습률 갱신을 진행한다. 제곱오차를 예로 들면 표본 $i$의 목표 $y_i$는 고정되어 있으므로 미분은 $2(Q_\theta(s_i,a_i)-y_i)\nabla_\theta Q_\theta(s_i,a_i)$다. 목표를 계산할 때만 `no_grad`를 쓰는 이유다. `update`의 두 번째 일은 정해진 step에서 방금 갱신한 critic을 target에 복사하는 것이다.
 
 ```python
 def update(self, obs, action, reward, next_obs, done, step):
@@ -105,7 +105,7 @@ if step >= config["learning_starts"]:
     )
 ```
 
-두 버퍼의 `sample`은 같은 키를 돌려주므로 이후 DQN 코드는 같다. `update`의 매개변수는 `obs, action, reward, next_obs, done`이라 사전 키와 이름이 다르다. 위처럼 각 값을 위치에 맞춰 넘긴다.
+두 버퍼는 저장 방식이 달라도 `sample`에서 같은 키를 돌려준다. 다만 `agent.update`는 복수형인 버퍼 키 대신 `obs, action, reward, next_obs, done`을 받는다. 위와 같이 순서대로 꺼내 넘겨야 두 버퍼에서 같은 학습 코드를 쓸 수 있다.
 
 ### 평가 TODO · `utils.sample_trajectory`
 
