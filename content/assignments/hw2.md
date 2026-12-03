@@ -211,7 +211,7 @@ def _estimate_advantage(self, obs, rewards, q_values, terminals):
     return advantages
 ```
 
-<details><summary>시간 제한에서 bootstrap하면서 다음 episode를 섞지 않으려면?</summary><p>$d_t$를 실제 종료 표시, $c_t$를 수집 중단까지 포함한 rollout 경계 표시라 두자. $\delta_t=r_t+\gamma(1-d_t)V(s_{t+1})-V(s_t)$, $\widehat A_t=\delta_t+\gamma\lambda(1-c_t)\widehat A_{t+1}$로 계산한다. 시간 제한에서는 $d_t=0,c_t=1$이므로 중단 직전 전이의 다음 관측으로 가치를 계산하고, 이후 잔차는 잇지 않는다. 스타터의 단일 `terminal` 배열에는 이 두 표시를 복원할 정보가 없다.</p></details>
+<details><summary>시간 제한에서 bootstrap하면서 다음 episode를 섞지 않으려면?</summary><p>$m_t$는 실제 종료에서만 0이고, $c_t$는 다음 줄이 같은 rollout의 연속일 때만 1이다. 전이의 실제 다음 관측을 $s'_t$라 하면 $\delta_t=r_t+\gamma m_t V_\phi(s'_t)-V_\phi(s_t)$를 구한 뒤 $\widehat A_t=\delta_t+\gamma\lambda c_t\widehat A_{t+1}$를 계산한다. 시간 제한으로 끊고 reset하면 $m_t=1,c_t=0$이므로 마지막 다음 관측으로 가치를 계산하고, 새 episode의 잔차는 잇지 않는다. 스타터의 단일 `terminal` 배열에는 이 두 표시를 복원할 정보가 없다.</p></details>
 
 ### 3. Actor의 분포와 정책 갱신
 

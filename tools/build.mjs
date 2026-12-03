@@ -225,13 +225,13 @@ function renderQuestion(question, setId, index, number) {
   const choices = question.type === 'short'
     ? '<button type="button" class="reveal-button" data-reveal>답 확인하기</button>' +
       '<div class="question-feedback" data-feedback hidden><strong>예시 답안</strong><div>' +
-      withMath(question.answer) + '</div><p>' + escapeHtml(question.explanation) + '</p></div>'
+      withMath(question.answer) + '</div><p>' + inlineMath(question.explanation) + '</p></div>'
     : '<div class="answer-options">' + (question.type === 'tf' ? ['참 (T)', '거짓 (F)'] : question.choices)
       .map((choice, n) => '<button type="button" data-choice="' + n + '">' +
         (question.type === 'mc' ? '<span class="option-letter">' + String.fromCharCode(65 + n) + '</span>' : '') +
         escapeHtml(choice) + '</button>').join('') + '</div>' +
       '<div class="question-feedback" data-feedback hidden aria-live="polite"><strong data-result></strong><p>' +
-      escapeHtml(question.explanation) + '</p></div>';
+      inlineMath(question.explanation) + '</p></div>';
   const answer = question.type === 'tf' ? (question.answer ? 0 : 1) : question.answer;
   return '<article class="question-card" id="' + id + '" data-question-id="' + id +
     '" data-type="' + question.type + '" data-answer="' + answer + '" data-slide="' + question.slide +
@@ -290,19 +290,21 @@ function writeMidtermModels() {
     '</tbody></table></div></section>').join('');
   const body = '<main class="midterm-main">' + midtermNav('models') +
     '<section class="midterm-hero"><div class="eyebrow">MODEL COMPARISON</div><h1>주요 모델 비교</h1>' +
-    '<div class="midterm-notation">' + withMath('같은 문제를 어떤 자료와 목표로 풀었는지 보면 알고리즘의 차이가 선명해진다. 표의 식에서 ' +
-    '$s$는 상태, $a$는 행동, $r$은 보상, $\\gamma$는 할인율, $\\pi$는 정책, $Q$는 행동가치, ' +
-    '$V$는 상태가치, $A=Q-V$는 advantage다.') + '</div>' +
+    '<div class="midterm-notation">' + withMath('각 방법이 어떤 자료를 모으고, 어느 값을 바꾸는지 비교한다. ' +
+    '$s$는 상태, $a$는 행동, $r$은 보상, $d$는 실제 종료 표시, $\\gamma$는 할인율이다. ' +
+    '$\\pi$는 정책이고 $Q$와 $V$는 각각 행동가치와 상태가치다. ' +
+    '$\\widehat A_t$는 advantage 추정치, $\\delta$는 TD 잔차다. ' +
+    'PPO의 $\\rho_t$는 수집 정책 대비 새 정책의 행동 확률비이며, $\\bar\\rho_t$는 이를 clip한 값이다.') + '</div>' +
     '<div class="coverage-strip"><span>Model-based RL 이전 범위</span><span>HW1–3 연결</span>' +
     '<span>4계열 · ' + groups.reduce((sum, group) => sum + group.rows.length, 0) + '개 항목</span></div>' +
     '<div class="midterm-hero-link"><a href="index.html">연습 문제로 돌아가기 →</a></div></section>' +
     '<nav class="type-jump" aria-label="모델 계열">' +
     groups.map((group, index) => '<a href="#group-' + (index + 1) + '">' + escapeHtml(group.title) + '</a>').join('') +
     '</nav>' + tableHtml +
-    '<section class="model-reading"><h2>비교할 때의 질문</h2><ol>' +
-    '<li><strong>데이터를 새로 모으는가?</strong> 현재 정책 rollout을 요구하는 PPO와 replay를 쓰는 DQN·SAC, 고정 데이터만 쓰는 IQL은 자료 조건이 다르다.</li>' +
-    '<li><strong>어디서 행동을 고르는가?</strong> DQN은 이산 행동의 최대 Q를 열거하고, DDPG·TD3는 결정적 actor, SAC는 확률적 actor로 연속 행동을 다룬다.</li>' +
-    '<li><strong>어떤 오차를 제어하는가?</strong> target network는 움직이는 목표, Double DQN·TD3는 과대평가, PPO는 큰 정책 업데이트의 이득, CQL·IQL은 데이터 밖 행동을 다룬다.</li>' +
+    '<section class="model-reading"><h2>같은 자료라도 갱신은 어떻게 달라질까?</h2><ol>' +
+    '<li>' + inlineMath('**DQN과 Double DQN.** 다음 상태에서 온라인 Q가 [7, 6], target Q가 [4, 5]라면 DQN은 5를, Double DQN은 온라인 망이 고른 첫 행동의 값 4를 쓴다. 둘 다 target 망을 유지하지만 선택을 맡는 망이 다르다.') + '</li>' +
+    '<li>' + inlineMath('**GAE와 PPO.** 미래 TD 잔차를 얼마나 더할지는 GAE의 $\\lambda$가 정한다. 이미 계산한 $\\widehat A_t$를 가지고 행동 확률을 얼마나 더 밀어 줄지는 PPO의 clipping이 정한다.') + '</li>' +
+    '<li>' + inlineMath('**TD3+BC, CQL, IQL.** 고정 자료에서 로봇의 오른쪽 회전을 관측하지 못했다면 TD3+BC는 actor를 기록된 동작 쪽으로 당기고, CQL은 과도한 회전 Q에 벌점을 준다. IQL은 기록된 행동의 Q로 다음 상태가치를 추정한다.') + '</li>' +
     '</ol></section><footer class="site-footer">' + title + '</footer></main>';
   fs.writeFileSync(path.join(docs, 'midterm/models.html'), shell('주요 모델 비교', body, '../'));
 }

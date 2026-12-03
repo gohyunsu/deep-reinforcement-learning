@@ -16,7 +16,7 @@ export const sets = [
     id: 'a', title: '세트 A · 개념의 뼈대',
     tf: parse(String.raw`
 01-1:07; 강화학습은 한 행동의 즉시 보상만 최대화하면 충분하다.; F; 현재 행동은 다음 상태를 바꾸므로 미래의 보상까지 함께 고려한다.
-01-2:08@hw1; HW1의 sample_random_data에서 관측과 행동을 서로 다른 무작위 인덱스로 뽑아도 BC 라벨의 짝은 유지된다.; F; 다섯 버퍼 배열 모두 같은 indices로 인덱싱해야 한 전이가 보존된다.
+01-2:08@hw1; HW1의 <code>sample_random_data</code>에서 관측과 행동을 따로 뽑아도 시연의 짝은 유지된다.; F; 관측 7번에는 행동 7번이 대응한다. 관측·행동·보상·다음 관측·종료를 모두 같은 인덱스로 꺼낸다.
 01-2:13@hw1; BC의 covariate shift는 학습 때와 실행 때의 상태 분포가 달라지는 현상이다.; T; 작은 행동 오차가 낯선 상태로 이어지고 이후 오차를 증폭할 수 있다.
 01-2:19@hw1; DAgger는 현재 학습 정책이 방문한 상태에 대해 전문가의 행동 라벨을 요청한다.; T; 이 데이터 집계가 실행 분포의 빈틈을 줄인다.
 02-1:20; Markov 성질은 현재 상태를 알고도 과거 전체가 다음 상태 예측에 추가 정보를 준다는 뜻이다.; F; 충분한 상태라면 다음 상태의 조건부 분포는 현재 상태와 행동으로 정해진다.
@@ -24,11 +24,11 @@ export const sets = [
 02-1:35; 관측값이 항상 Markov 상태와 같다고 가정해도 된다.; F; 가려진 속도나 접촉 정보처럼 관측에서 빠진 변수가 미래에 영향을 줄 수 있다.
 02-2:09; 로그미분 항등식은 확률밀도의 기울기를 로그확률 기울기와 확률밀도의 곱으로 바꾼다.; T; ∇p=p∇log p를 이용해 표본 평균으로 기울기를 추정한다.
 02-2:10; 정책경사 유도에는 환경 전이확률의 매개변수 기울기를 반드시 알아야 한다.; F; 환경이 정책 매개변수에 직접 의존하지 않으면 로그 궤적확률의 기울기에서 전이 항은 사라진다.
-03-1:10@hw2; HW2에서 _discounted_reward_to_go의 출력 전 시점을 같은 전체 반환으로 채우면 reward-to-go가 된다.; F; 시점 t의 값은 r[t]부터의 할인합이며 역순 재귀로 계산한다.
+03-1:13@hw2; HW2의 reward-to-go는 모든 시점에 같은 궤적 반환을 넣는다.; F; 시점 $t$의 반환에는 $r_t$부터의 보상만 들어간다. 보상이 $[1,2]$라면 앞 시점은 $1+2\gamma$, 뒤 시점은 2다.
 03-1:25@hw2; 상태에만 의존하는 baseline을 정책경사 가중치에서 빼면 기댓값이 바뀐다.; F; 그 항의 기댓값은 상태별로 ∑ₐπ(a|s)∇logπ(a|s)=0이어서 사라진다.
 03-2:09@hw2; GAE에서 λ=0이면 한 단계 TD residual만 남는다.; T; GAE는 δₜ+γλδₜ₊₁+…이므로 λ=0이면 δₜ다.
-03-2:18@hw2; PPO clipping은 모든 갱신에서 정책 변화가 절대적으로 ε 이하임을 보증한다.; F; 목적함수의 이득을 잘라낼 뿐, 전역적 정책 거리의 엄격한 상한은 아니다.
-04-1:09@hw3; Q-learning의 Bellman 최적성 목표는 행동을 낸 behavior policy와 달라도 만들 수 있다.; T; 다음 상태에서 max Q를 사용하므로 off-policy 학습이 가능하다.
+03-2:18@hw2; PPO에서 clipping을 쓰면 모든 표본의 행동 확률비가 $[1-\epsilon,1+\epsilon]$ 안에 머문다.; F; 확률비가 구간 밖에도 갈 수 있다. 예를 들어 양의 advantage와 $\epsilon=0.2$에서는 비율을 1.2에서 1.5로 더 높여도 그 표본의 목적값이 커지지 않는다.
+04-1:09@hw3; Q-learning은 전이를 수집한 정책이 greedy가 아니어도 Bellman 최적성 목표를 만들 수 있다.; T; 현재 행동은 실제로 기록된 것을 쓰고, 다음 행동의 가치는 후보 Q 중 최댓값을 쓴다.
 04-1:13@hw3; replay buffer는 연속 전이 간 상관을 약화하고 과거 샘플을 재사용한다.; T; 섞어 뽑은 전이로 업데이트를 안정화하고 표본 효율을 높인다.
 04-1:16@hw3; HW3 update_critic에서 target 계산과 현재 Q 계산을 모두 torch.no_grad 안에 두어도 critic은 정상 학습된다.; F; target만 gradient를 끊고 현재 Q는 손실에서 critic 매개변수로 역전파되어야 한다.
 04-1:27@hw3; Double DQN은 온라인 망으로 다음 행동을 고르고 target 망으로 그 행동을 평가한다.; T; 선택과 평가의 잡음 결합을 줄여 max 연산의 과대평가를 완화한다.
@@ -36,7 +36,7 @@ export const sets = [
 05-1:14; DDPG는 연속 행동의 argmax를 결정적 actor의 출력으로 근사한다.; T; critic의 행동 기울기를 actor로 역전파한다.
 05-1:21; TD3의 target policy smoothing은 target 행동 주위의 작은 잡음을 넣는다.; T; 좁은 행동 영역에서 솟은 잘못된 Q 봉우리에 덜 민감해진다.
 05-1:28; SAC는 기대 반환과 정책 엔트로피를 함께 높인다.; T; α가 엔트로피 보너스의 가중치를 조절한다.
-05-2:02; 서로 다른 알고리즘을 비교할 때 최종 점수만 보면 표본 효율까지 알 수 있다.; F; 같은 환경 상호작용 예산에서의 학습 곡선도 확인해야 한다.
+05-2:02; 학습 후 최종 점수가 같으면 두 알고리즘의 표본 효율도 같다.; F; 같은 80점에도 한쪽이 10만 단계, 다른 쪽이 50만 단계에 도달할 수 있다. 목표 점수에 필요한 환경 상호작용 수를 비교한다.
 06:06; offline RL에서는 새 행동의 실제 결과를 계속 환경에서 확인할 수 있다.; F; 고정 데이터 밖 행동의 Q 추정은 직접 검증할 수 없어 분포 이동에 취약하다.
 06:15; CQL은 데이터 밖 행동의 Q가 과도하게 높아지는 것을 억제한다.; T; 데이터 행동의 가치와 대비해 다른 행동의 추정 가치를 낮추는 보수화 항을 둔다.
 06:35; IQL은 학습 중 데이터에 없는 행동에 대한 직접적인 Q 최대화를 피한다.; T; 데이터 행동의 Q와 expectile V를 이용하고 advantage 가중 BC로 정책을 학습한다.
@@ -53,24 +53,24 @@ export const sets = [
 01-2:13@hw1; BC에서 작은 단일 단계 오차가 긴 궤적에서 커지는 이유는?; 방문 상태 분포의 이동과 누적 오류; 잘못된 행동이 학습하지 않은 상태를 만들고 그곳의 추가 오류가 다시 상태를 바꾼다.
 01-2:19@hw1; HW1의 trajs[i]["action"]을 DAgger에서 갱신할 때 expert에게 넘길 배열 키는?; <code>trajs[i]["observation"]</code>; 실행한 학습 정책의 방문 관측을 전문가가 재라벨링한다.
 02-1:20; Markov 성질을 수식이나 말로 쓰자.; $P(s_{t+1}\mid s_0,a_0,\ldots,s_t,a_t)=P(s_{t+1}\mid s_t,a_t)$; 충분한 현재 상태와 행동을 알면 더 먼 과거가 다음 상태 분포에 필요 없다.
-02-1:25; MDP의 구성요소를 모두 적어 보자.; 상태 S, 행동 A, 전이 P, 보상 R, 할인율 γ, 초기분포 ρ₀; 유한 지평 설정에서는 지평 T도 명시한다.
-02-1:16; 할인 반환 Gₜ를 적어 보자.; $G_t=\sum_{k=0}^{\infty}\gamma^k r_{t+k}$; γ는 먼 미래의 보상에 주는 가중치를 조절한다.
+02-1:25; 이 강좌의 할인 MDP를 이루는 기본 요소와, 정책의 시작 성과를 평균내는 데 필요한 분포를 적자.; 상태 집합 $S$, 행동 집합 $A$, 전이 $P$, 보상 $r$, 할인율 $\gamma$. 시작 성과를 평균낼 때는 초기분포 $p_0$도 필요하다.; 유한 지평이라면 종료 시점 $T$를 정한다. 남은 길이에 따라 의사결정이 달라질 수 있다.
+02-1:16; 마지막 보상이 $r_{T-1}$인 episode에서 시점 $t$의 할인 반환을 적자.; $G_t=\sum_{k=0}^{T-t-1}\gamma^k r_{t+k}$; 현재 보상 $r_t$의 가중치는 1이다. 한 단계 늦을 때마다 가중치에 $\gamma$가 더 곱해진다.
 02-1:28; 확률적 정책 π(a|s)는 무엇을 나타내는가?; 상태 s에서 행동 a를 택할 조건부 확률; 정책은 환경 전이 P(s′|s,a)와 구분한다.
-02-2:08; 궤적 확률 pθ(τ)의 인수분해를 적어 보자.; $p_\theta(\tau)=\rho_0(s_0)\prod_t\pi_\theta(a_t\mid s_t)P(s_{t+1}\mid s_t,a_t)$; 정책 항에만 θ가 직접 들어간다는 점이 정책경사 유도의 출발점이다.
+02-2:08; 보상 항을 생략한 궤적 $\tau=(s_0,a_0,\ldots,s_T)$의 확률을 분해하자.; $p_\theta(\tau)=p_0(s_0)\prod_{t=0}^{T-1}\pi_\theta(a_t\mid s_t)P(s_{t+1}\mid s_t,a_t)$; 시작 상태를 $p_0$에서 한 번 뽑은 뒤, 매 단계마다 정책과 환경 전이를 차례로 적용한다.
 02-2:09; 로그미분 항등식 ∇θpθ(τ)를 적어 보자.; $\nabla_\theta p_\theta(\tau)=p_\theta(\tau)\nabla_\theta\log p_\theta(\tau)$; 양변을 표본 기댓값으로 바꾸면 환경을 미분하지 않고 정책경사를 추정한다.
-02-2:11; REINFORCE의 표본 gradient 형태를 쓰자.; $\sum_t\nabla_\theta\log\pi_\theta(a_t\mid s_t)G(\tau)$; 궤적 반환으로 선택 행동의 로그확률을 가중한다.
+02-2:11; 궤적 하나의 비할인 전체 반환 $R(\tau)$를 쓰는 REINFORCE의 표본 기울기를 적자.; $R(\tau)\sum_t\nabla_\theta\log\pi_\theta(a_t\mid s_t)$; 기본형에서는 한 궤적의 모든 행동에 같은 전체 반환을 곱한다. Reward-to-go 변형은 행동 시점부터의 반환을 사용한다.
 03-1:13@hw2; HW2 보상 [1,2,3]과 γ=0.9의 _discounted_reward_to_go 출력은?; <code>[5.23, 4.7, 3.0]</code>; 뒤에서 0을 시작해 running = reward[t] + gamma * running을 반복한다.
 03-1:16; Vπ(s)와 Qπ(s,a)의 차이를 설명하자.; V는 상태에서 정책을 따를 때의 기대 반환, Q는 첫 행동 a를 고정한 기대 반환; Vπ(s)=E_{a∼π}[Qπ(s,a)]다.
 03-1:29; Advantage Aπ(s,a)의 정의와 부호 해석은?; Aπ=Qπ−Vπ, 양수면 상태 평균보다 좋은 행동; actor는 양의 advantage 행동 확률을 높이는 방향으로 갱신한다.
-03-2:09@hw2; GAE의 TD residual δₜ를 적어 보자.; $\delta_t=r_t+\gamma V(s_{t+1})-V(s_t)$; V 추정의 한 단계 Bellman 오차다.
-03-2:09@hw2; GAE(γ,λ)를 TD residual의 합으로 적어 보자.; $\hat A_t=\sum_{l=0}^{\infty}(\gamma\lambda)^l\delta_{t+l}$; λ가 클수록 더 긴 미래 TD 오차가 반영된다.
+03-2:09@hw2; 실제 종료 표시 $d_t$를 포함한 한 단계 TD 잔차 $\delta_t$를 적자.; $\delta_t=r_t+\gamma(1-d_t)V_\phi(s_{t+1})-V_\phi(s_t)$; $d_t=1$이면 뒤의 가치가 빠져 $r_t-V_\phi(s_t)$가 남는다. 시간 제한과 실제 종료는 구분한다.
+03-2:09@hw2; 같은 rollout의 잔차가 $\delta_t,\ldots,\delta_{T-1}$일 때 GAE를 합으로 적자.; $\widehat A_t=\sum_{l=0}^{T-t-1}(\gamma\lambda)^l\delta_{t+l}$; 마지막 잔차 뒤에는 새 episode의 잔차를 이어 붙이지 않는다. $\lambda=0$이면 첫 잔차만 남는다.
 03-2:18@hw2; HW2 ppo_update에서 새·옛 로그확률로 ratio를 만드는 PyTorch 한 줄은?; <code>ratio = torch.exp(logp - old_logp)</code>; old_logp는 rollout을 만든 정책의 값으로 고정한다.
 04-1:06; Bellman 최적성 식의 Q 버전을 쓰자.; $Q^*(s,a)=\mathbb E[r+\gamma\max_{a'}Q^*(s',a')\mid s,a]$; 다음 행동의 최대 가치를 한 단계 전으로 전파한다.
 04-1:16@hw3; HW3에서 [B,m] Q와 [B] action으로 실행 행동의 Q를 고르는 PyTorch 식은?; <code>qa.gather(1, action.long()[:, None])[:, 0]</code>; gather의 행동 인덱스는 [B,1]이어야 결과가 [B]가 된다.
 04-1:18@hw3; 이산 행동 ε-greedy의 행동 선택 원칙은?; 확률 ε로 무작위, 나머지로 greedy 행동; 초기 탐색에 큰 ε를 두고 점차 낮추는 것이 일반적이다.
 04-1:27@hw3; HW3 Double DQN의 next_action을 구하는 망과 next_q를 읽는 망은?; online critic의 argmax와 target critic의 gather; 선택과 평가의 잡음 결합을 줄인다.
-04-1:29; n-step Q 목표의 마지막 bootstrap 시점은?; n단계 후 상태 sₜ₊ₙ; 앞 n개 보상은 실제 관측값으로 합산한다.
-05-1:15; DDPG actor gradient의 연쇄법칙을 적자.; $\nabla_\theta J\approx\mathbb E_s[\nabla_aQ_\phi(s,a)|_{a=\mu_\theta(s)}\nabla_\theta\mu_\theta(s)]$; critic이 행동을 바꾸면 Q가 어떻게 변하는지 actor에 전달한다.
+04-1:29; 중간 종료 없이 $n$개 전이를 관측했다. $n$-step Q 목표는 어느 상태에서 bootstrap하며 어떤 할인을 붙이는가?; $s_{t+n}$의 목표 Q에 $\gamma^n$을 곱한다.; $r_t$부터 $r_{t+n-1}$까지는 관측 보상을 더한다. 마지막 전이가 실제 종료로 끝났다면 미래 Q는 더하지 않는다.
+05-1:15; DDPG에서 고정한 상태 $s$와 critic $Q_\phi$에 대해 $Q_\phi(s,\mu_\theta(s))$를 $\theta$로 미분하자. 기울기는 열벡터로 둔다.; $(D_\theta\mu_\theta(s))^{\mathsf T}\nabla_aQ_\phi(s,a)\big|_{a=\mu_\theta(s)}$; 행동이 $m$차원이고 파라미터가 $p$개면 전치 Jacobian은 $p\times m$이다. 행동 기울기와 곱하면 $p$개 파라미터의 기울기가 된다.
 05-1:21; TD3의 세 안정화 장치를 나열하자.; twin critics, delayed policy update, target policy smoothing; 각각 과대평가, actor의 불안정한 추종, 좁은 Q 봉우리를 다룬다.
 05-1:28; SAC의 최대 엔트로피 목적에서 α의 역할은?; 엔트로피 보너스의 계수; 큰 α는 정책의 무작위성을 더 강하게 선호한다.
 05-1:30; SAC의 soft value target에 일반적인 Q target과 달리 들어가는 항은?; −αlogπ(a′|s′); 높은 반환과 높은 엔트로피를 함께 반영한다.
@@ -87,14 +87,14 @@ export const sets = [
 01-2:19@hw1; HW1 do_relabel_with_expert는 학습 정책의 action 배열을 그대로 전문가 라벨로 저장한다.; F; 학습 정책 방문 observation을 전문가에게 질의해 action을 교체한다.
 01-2:35; diffusion policy는 여러 denoising 단계를 거쳐 행동을 생성한다.; T; 복잡한 다봉 행동 분포를 표현하는 데 유리하지만 추론 계산이 늘어난다.
 02-1:23; MRP에는 보상 구조가 있지만 행동 선택은 없다.; T; MDP가 되면 행동과 행동 조건부 전이가 추가된다.
-02-1:29; 초기 상태 분포 ρ₀를 바꾸어도 같은 정책의 평균 성능은 언제나 동일하다.; F; 시작 상태의 난이도나 도달 가능한 궤적이 달라질 수 있다.
+02-1:29; 초기 상태 분포 $p_0$가 바뀌어도 같은 정책의 평균 성능은 언제나 같다.; F; 쉬운 시작점에서만 성공하는 정책이라면, 쉬운 시작점의 비중이 높을수록 평균 성공률도 올라간다.
 02-1:20; 화면 한 장에 속도가 보이지 않는다면 frame stack은 Markov성에 가까워지도록 도울 수 있다.; T; 연속 관측의 차이에서 움직임 정보를 일부 복원한다.
 02-2:08; 로그 궤적확률은 인수의 곱을 합으로 바꾼다.; T; 따라서 각 시점의 정책 log probability 기울기를 합할 수 있다.
 02-2:15; REINFORCE는 수집 정책과 다른 오래된 trajectory를 보정 없이 그대로 써도 정확한 on-policy gradient다.; F; 표본 분포가 바뀌면 기대값이 달라져 importance correction 등이 필요하다.
 03-1:09; score function ∇θlogπθ(a|s)의 행동별 기대값은 0이다.; T; 확률합 1의 기울기가 0이기 때문이다.
 03-1:26; baseline을 빼면 항상 gradient의 분산이 감소한다.; F; 기댓값은 보존되지만 잘못 고른 baseline은 분산을 키울 수도 있다.
-03-2:08@hw2; HW2 GAE 역순 재귀에서 terminal 마스크는 다음 value와 다음 advantage에 모두 곱해야 궤적 경계를 넘지 않는다.; T; delta와 재귀 항 양쪽에서 1-terminal을 쓴다.
-03-2:13@hw2; HW2 PPO의 old_logp를 매 minibatch 업데이트 뒤 현재 정책으로 다시 계산해도 ratio는 같은 의미다.; F; old_logp는 rollout을 수집한 정책의 고정 로그확률이다.
+03-2:09@hw2; HW2 스타터의 GAE는 rollout 경계에서 다음 value와 다음 advantage를 모두 제외한다.; T; 스타터는 rollout 끝을 <code>terminals[i]</code>에 기록한다. 이 과제의 코드에서는 <code>1.0 - terminals[i]</code>를 두 항에 모두 곱한다. 잘림을 별도로 처리하는 구현은 마지막 실제 관측에서 bootstrap할 수 있다.
+03-2:14@hw2; HW2 PPO에서 <code>old_logp</code>를 매 minibatch마다 현재 정책으로 다시 계산해도 확률비의 의미는 같다.; F; 같은 정책으로 <code>logp</code>와 <code>old_logp</code>를 계산하면 두 값의 차가 0이라 비율이 1이다. 분모에 수집 정책의 로그확률을 저장해야 그때부터의 변화를 잴 수 있다.
 04-1:24@hw3; critic이 예측한 Q값이 높아지면 실제 평가 반환도 반드시 높아진다.; F; Q는 학습된 예측이므로 과대평가나 발산이 있으면 실제 성과와 멀어질 수 있다.
 04-1:18@hw3; HW3 get_action의 관측에 이미 [None] batch 축을 붙였다면 또 붙여도 critic 입력 모양은 같다.; F; 두 번 붙이면 [1,1,d_s]가 되어 일반적인 [B,d_s] 입력과 다르다.
 04-1:27@hw3; 동일 잡음 추정치에서 max를 취하면 추정 오차가 양의 방향으로 선택되기 쉽다.; T; E[max X]≥max E[X]가 과대평가 직관이다.
@@ -106,7 +106,7 @@ export const sets = [
 05-2:05; Atari 점수를 비교할 때 frame skip과 총 환경 frame 예산을 확인해야 한다.; T; 업데이트 수만 같아도 실제 환경 상호작용량은 다를 수 있다.
 06:12; TD3+BC는 actor 목표에 행동복제 항을 더해 데이터 행동에서 크게 벗어나지 않도록 한다.; T; 가치 개선과 데이터 근접성을 절충한다.
 06:28; AWR은 advantage가 높은 데이터 행동의 log-likelihood에 더 큰 가중치를 준다.; T; exp(A/β) 형태의 가중치가 대표적이다.
-06:33; expectile regression에서 τ=0.5는 일반적인 평균 제곱오차와 연결된다.; T; 양·음 잔차에 같은 비중을 준다.
+06:33; expectile regression에서 $\tau=0.5$이면 상수 배를 제외하고 평균 제곱오차와 같다.; T; 양의 잔차에는 $\tau$, 음의 잔차에는 $1-\tau$를 곱한다. 둘 다 $0.5$이면 모든 제곱오차를 같은 비중으로 반영한다.
 `, 'tf'),
     mc: parse(String.raw`
 02-2:10; 정책경사 유도에서 θ에 무관한 환경 전이확률은 어떻게 되는가?; log에 남고 반드시 미분한다 ~ 로그 궤적확률의 θ 기울기에서 0이 된다 ~ 보상 함수와 합쳐진다 ~ 행동 분포의 분모로 간다; 1; 환경 전이는 궤적 확률에는 있지만 θ 미분 결과에는 나타나지 않는다.
@@ -121,22 +121,22 @@ export const sets = [
 01-2:35; diffusion policy의 생성 절차와 장점 하나를 말하자.; 잡음에서 반복 denoising해 행동을 만들며 다봉 분포를 표현한다.; 한 상태에서 여러 그럴듯한 행동 모드를 모형화하기 좋다.
 02-1:23; Markov chain에 무엇을 더하면 MRP가 되는가?; 보상 함수와 보통 할인율.; 상태 전이만 가진 과정에 누적 보상의 개념을 더한다.
 02-1:25; MRP에 무엇을 더하면 MDP가 되는가?; 행동 선택과 행동 조건부 전이·보상.; 정책이 선택할 수 있는 행동이 생긴다.
-02-1:29; 목적함수 J(π)에서 초기분포 ρ₀의 역할은?; 시작 상태별 반환을 평균하는 가중치.; J(π)=E_{s₀∼ρ₀}[Vπ(s₀)]로 쓸 수 있다.
+02-1:29; 목적함수 $J(\pi)$에서 초기분포 $p_0$의 역할은?; 시작 상태별 가치를 평균하는 가중치다.; $J(\pi)=\mathbb E_{s_0\sim p_0}[V^\pi(s_0)]$로 쓴다. 정책이 그대로여도 자주 만나는 시작점이 달라지면 평균 반환이 바뀔 수 있다.
 02-1:35; partial observation을 Markov 상태로 착각하면 생기는 문제 하나는?; 같은 관측에서 미래가 과거 정보에 따라 달라질 수 있다.; 숨겨진 속도 때문에 같은 화면에서도 서로 다른 행동이 필요할 수 있다.
-02-2:09; ∇θ E_{τ∼pθ}[R(τ)]에 로그미분을 적용한 식은?; $\mathbb E_{\tau\sim p_\theta}[R(\tau)\nabla_\theta\log p_\theta(\tau)]$; 미분을 확률분포 바깥에서 표본의 score function 안으로 옮긴다.
+02-2:09; $\nabla_\theta\mathbb E_{\tau\sim p_\theta}[R(\tau)]$에 로그미분을 적용하자. 궤적을 고정하면 $R(\tau)$에는 $\theta$가 직접 들어가지 않는다.; $\mathbb E_{\tau\sim p_\theta}[R(\tau)\nabla_\theta\log p_\theta(\tau)]$; 미분과 적분을 바꾼 뒤 $\nabla_\theta p_\theta=p_\theta\nabla_\theta\log p_\theta$를 대입한다. $p_\theta$가 다시 생겨 같은 분포에서 모은 궤적으로 평균할 수 있다.
 02-2:10; 궤적의 환경 전이확률을 몰라도 policy gradient를 추정할 수 있는 가정은?; 환경 전이가 정책 매개변수 θ에 직접 의존하지 않는다.; 이때 ∇θlog P(s′|s,a)=0이다.
 02-2:16; REINFORCE gradient의 분산이 긴 궤적에서 커지기 쉬운 이유는?; 확률적인 행동·전이·먼 미래 보상이 모두 표본 가중치에 들어가기 때문이다.; 같은 행동도 다른 궤적 반환을 가질 수 있다.
-03-1:09; E_{a∼π}[∇θlogπθ(a|s)]=0을 한 줄로 보이자.; $\sum_a\pi_\theta(a|s)\nabla_\theta\log\pi_\theta(a|s)=\nabla_\theta\sum_a\pi_\theta(a|s)=0$; 연속 행동에서는 합 대신 적분을 쓴다.
+03-1:09; 고정한 상태 $s$에서 점수 함수의 기대값이 0인 이유를 확률합으로 보이자.; $\sum_a\pi_\theta(a\mid s)\nabla_\theta\log\pi_\theta(a\mid s)=\nabla_\theta\sum_a\pi_\theta(a\mid s)=0$; 로그를 미분하면 생기는 분모가 $\pi_\theta(a\mid s)$와 약분된다. 남은 것은 확률합 1의 미분이다.
 03-1:25@hw2; 상태 baseline b(s)를 빼도 정책경사 기댓값이 보존되는 핵심 항등식은?; Eₐ[∇θlogπθ(a|s)b(s)]=0.; b(s)가 선택된 행동에 의존하지 않아 확률합의 기울기로 묶인다.
 03-1:30; actor와 critic은 각각 무엇을 학습하는가?; actor는 정책, critic은 가치 또는 advantage 추정.; critic의 피드백이 actor의 업데이트 가중치를 제공한다.
-03-2:08@hw2; HW2 GAE의 delta를 values[i], values[i+1], terminal[i]로 쓰자.; <code>delta = rewards[i] + gamma * (1-terminals[i]) * values[i+1] - values[i]</code>; 궤적 끝에서는 다음 상태 가치가 들어가지 않는다.
-03-2:13@hw2; HW2 PPO에서 새·옛 로그확률과 advantage를 이용한 clipped loss의 핵심 식은?; <code>-torch.minimum(ratio * adv, torch.clamp(ratio, 1-eps, 1+eps) * adv).mean()</code>; ratio는 exp(new_logp-old_logp)이고 두 항의 작은 쪽을 쓴다.
-03-2:17@hw2; PPO에서 advantage가 음수일 때 r이 1−ε보다 작아지면 왜 이득을 잘라내는가?; 나쁜 행동의 확률을 과도하게 줄이는 보상을 막기 위해.; 음의 advantage에서는 확률비 하단에서 surrogate의 개선이 포화된다.
+03-2:09@hw2; HW2 GAE의 역순 반복에서 <code>delta</code>를 <code>values</code>, <code>rewards</code>, <code>terminals</code>, <code>gamma</code>로 적자. <code>values</code>에는 마지막 더미 값 0을 붙였다.; <code>delta = rewards[i] + gamma * (1.0 - terminals[i]) * values[i+1] - values[i]</code>; 마지막 더미 값은 배열 끝에서 인덱스를 안전하게 읽게 한다. 배열 중간의 rollout 경계에서는 마스크가 다음 궤적의 첫 value를 제거한다.
+03-2:18@hw2; HW2 PPO에서 <code>logp</code>, <code>old_logp</code>, <code>advantages</code>, <code>ppo_cliprange</code>로 최소화할 actor 손실을 적자.; <code>ratio = torch.exp(logp - old_logp)</code><br><code>clipped = ratio.clamp(1 - ppo_cliprange, 1 + ppo_cliprange)</code><br><code>loss = -torch.minimum(ratio * advantages, clipped * advantages).mean()</code>; PPO 식은 두 항의 최솟값을 최대화한다. PyTorch optimizer가 손실을 최소화하므로 앞에 음수를 붙인다.
+03-2:18@hw2; PPO에서 $\widehat A_t=-2$, $\epsilon=0.2$, 확률비 $\rho_t=0.6$일 때 표본 하나의 최대화 목적값은?; $\min(0.6\cdot(-2),0.8\cdot(-2))=-1.6$.; $\widehat A_t$가 음수라 더 작은 비율에 곱한 값이 오히려 더 크다. 0.8 아래에서 확률을 더 줄여도 목적값의 추가 이득은 없다.
 04-1:13@hw3; DQN replay buffer에서 무작위 minibatch를 쓰는 이유 둘은?; 연속 샘플 상관 완화, 과거 경험 재사용.; 둘은 안정성과 표본 효율에 각각 기여한다.
-04-1:18@hw3; ε-greedy에서 행동이 m개면 greedy 행동의 선택확률은 최소 얼마인가?; 1−ε+ε/m.; 무작위 탐색에서도 그 행동을 1/m 확률로 다시 고를 수 있다.
-04-1:16@hw3; HW3의 [B,m] target_all에서 [B] next_action의 Q를 [B]로 읽는 PyTorch 식은?; <code>target_all.gather(1, next_action[:, None])[:, 0]</code>; gather 인덱스의 모양은 [B,1]이다.
+04-1:18@hw3; 행동이 $m$개이고 greedy 분기에서 항상 같은 행동을 고른다. 균등 $\epsilon$-greedy에서 그 행동의 전체 선택확률은?; $1-\epsilon+\epsilon/m$.; 확률 $1-\epsilon$의 활용과 확률 $\epsilon$의 탐색에서 모두 그 행동이 나올 수 있다.
+04-1:16@hw3; HW3의 <code>next_qa_values</code>가 $[B,m]$이고 <code>next_action</code>을 <code>argmax(dim=1, keepdim=True)</code>로 구했다. 다음 Q를 $[B]$로 읽는 코드는?; <code>next_qa_values.gather(1, next_action).squeeze(1)</code>; <code>keepdim=True</code>여서 인덱스가 이미 $[B,1]$이다. 행동 열만 없애면 $B=1$이어도 표본 축은 남는다.
 04-1:27@hw3; 한 단계만 있는 동등 보상 m개 행동 toy 예제에서 max 추정은 왜 m이 커질수록 위로 치우치는가?; 더 큰 양의 잡음을 가진 행동이 선택될 기회가 늘기 때문이다.; true Q가 모두 같아도 E[max noisy Q]는 보통 0보다 크다.
-04-1:32; PER에서 TD 오차가 큰 전이를 많이 뽑는 목적은?; 학습 신호가 큰 경험에 업데이트를 집중하기 위해.; sampling distribution이 바뀌므로 중요도 가중치도 고려한다.
+04-1:32; PER에서 큰 TD 오차를 가진 전이를 더 자주 뽑는 목적과 그 부작용을 하나씩 적자.; 예측이 많이 어긋난 전이를 자주 학습한다. 균등 replay보다 그 전이가 손실에 더 많이 반영된다.; 이 표본분포 차이는 중요도 가중치로 보정할 수 있다. 큰 TD 오차가 보상 잡음에서 왔다면 자주 뽑는 이점은 작다.
 05-1:14; DDPG에서 actor μθ(s)의 출력은 확률인가 행동인가?; 결정적 행동.; 탐색 중에는 행동에 외부 잡음을 더할 수 있다.
 05-1:21; TD3의 clipped double Q target은 두 critic 중 무엇을 사용하는가?; 작은 Q값.; 과대평가된 critic 한쪽의 값을 그대로 따라가지 않도록 한다.
 05-1:31; SAC actor가 증가시키는 두 항을 말하자.; critic이 평가한 Q와 정책 엔트로피.; 최대 엔트로피 RL의 목적과 일치한다.
@@ -197,12 +197,12 @@ export const sets = [
 03-1:29; advantage가 음수인 행동의 log probability는 정책경사 ascent에서 어느 방향으로 변하는가?; 대체로 감소하는 방향.; 평균보다 못한 행동의 선택 가능성을 낮춘다.
 03-1:26; baseline이 unbiased gradient를 보장해도 나쁜 baseline이 불리한 이유는?; gradient 추정 분산을 오히려 늘릴 수 있다.; 불편성과 작은 분산은 별개의 성질이다.
 03-2:09@hw2; λ=0인 GAE와 λ≈1인 GAE의 일반적인 bias–variance 경향은?; λ=0은 짧고 분산이 낮지만 가치함수 편향에 민감, λ≈1은 긴 반환과 높은 분산.; 정확한 경향은 가치함수와 환경에도 의존한다.
-03-2:18@hw2; HW2 연속 Normal 정책에서 dist.log_prob(actions)가 [B,d_a]일 때 [B] logp를 만드는 코드는?; <code>logp = dist.log_prob(actions).sum(dim=-1)</code>; 행동 차원의 로그밀도를 합쳐 궤적별 확률을 만든다.
+03-2:18@hw2; HW2 연속 Normal 정책에서 <code>dist.log_prob(actions)</code>가 $[B,d_a]$일 때 $[B]$의 로그밀도를 만드는 코드는?; <code>logp = dist.log_prob(actions).sum(dim=-1)</code>; 한 시점의 독립적인 행동 성분 밀도를 곱하므로 로그에서는 행동 축을 더한다. 표본마다 행동 벡터 하나의 로그밀도가 남는다.
 03-2:13@hw2; importance ratio가 1이라는 것은 해당 (s,a)에서 무엇을 뜻하는가?; 새 정책과 수집 정책의 해당 행동확률이 같다.; 전체 정책이 동일하다는 뜻까지는 아니다.
 04-1:16@hw3; DQN에서 온라인 망과 target 망이 맡는 역할을 각각 말하자.; 온라인 망은 학습할 Q, target 망은 TD 목표 계산.; target 망은 느리게 갱신해 목표를 안정화한다.
 04-1:16@hw3; HW3 run_hw3.py는 truncated 전이를 replay에 넣는가?; 아니요. <code>if not truncated</code> 블록에서만 insert한다.; 저장된 terminated 전이는 done 마스크로 bootstrap을 끄며 시간 제한 전이는 이 runner에서 학습 표본에 없다.
 04-1:27@hw3; Double DQN에서 a*=argmaxₐQonline(s′,a)일 때 target은?; $y=r+\gamma(1-d)Q_{\rm target}(s',a^*)$; 온라인 망이 선택하고 target 망이 평가한다.
-04-1:29; n-step off-policy 목표에서 데이터 수집 정책과 목표 정책이 다르면 어떤 문제가 생기는가?; 중간 n개 행동이 목표 정책과 달라 반환에 off-policy bias가 생길 수 있다.; 중요도 보정이나 제한된 n 같은 설계가 필요하다.
+04-1:29; $n>1$인 Q 목표에서 마지막을 greedy 값으로 채워도 수집 정책의 영향이 남는 부분은?; 중간 행동 $a_{t+1},\ldots,a_{t+n-1}$이 만든 보상과 상태다.; 처음 행동 $a_t$는 현재 Q의 조건이다. 마지막의 최댓값은 중간에 실제로 취한 행동을 바꾸지 못한다.
 04-1:38; C51에서 Bellman으로 이동한 반환 질량이 지지점 사이에 놓이면 무엇을 하는가?; 인접한 고정 지지점들로 확률 질량을 투영한다.; 고정 범위와 간격을 유지하며 분포를 학습한다.
 05-1:15; DDPG가 유한 이산 행동의 max 연산 대신 사용하는 것은?; 결정적 actor μθ(s)의 행동 출력.; critic의 Q(s,μθ(s))를 높이는 방향으로 actor를 학습한다.
 05-1:21; TD3에서 critic을 두 개 두는 이유를 말하자.; 높은 Q 추정 한쪽을 그대로 믿지 않고 작은 값을 target에 쓰기 위해.; 과대평가를 완화하는 clipped double Q다.
