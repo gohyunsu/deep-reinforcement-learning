@@ -111,9 +111,12 @@ function checkExam(name, sets, counts, scope, homeworkIds) {
     if (name === 'final' && !derivations) fail('Missing final derivations');
   }
   const page = fs.readFileSync(path.join(docs, name, 'index.html'), 'utf8');
-  if ([...page.matchAll(/class="question-card"/g)].length !== sets.length * counts.reduce((a, b) => a + b) ||
+  const expectedQuestions = sets.length * counts.reduce((a, b) => a + b);
+  if ([...page.matchAll(/class="question-card"/g)].length !== expectedQuestions ||
     !page.includes('T/F ' + counts[0]) || !page.includes('객관식 ' + counts[1]) ||
     !page.includes('단답형 ' + counts[2])) fail('Exam practice page missing questions/format: ' + name);
+  if ([...page.matchAll(/data-feedback tabindex="-1" hidden><\/div><template data-feedback-template>/g)].length !==
+    expectedQuestions) fail('Exam feedback must stay out of the rendered page until revealed: ' + name);
 }
 if (midtermSets.length !== 3 || finalSets.length !== 2) fail('Wrong number of exam practice sets');
 const afterMidterm = chapter => Number(chapter.id.slice(0, 2)) >= 7;
@@ -132,7 +135,8 @@ for (const file of htmlFiles) {
   for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const url = match[1];
     if (/^(?:https?:|mailto:|data:|#)/.test(url)) continue;
-    const [relative, hash] = url.split('#');
+    const [resource, hash] = url.split('#');
+    const relative = resource.split('?')[0];
     const target = path.resolve(path.dirname(file), relative);
     if (!target.startsWith(docs + path.sep) || !fs.existsSync(target)) fail('Broken local link: ' + file + ' -> ' + url);
     if (hash && target.endsWith('.html')) {

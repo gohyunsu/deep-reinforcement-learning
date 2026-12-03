@@ -5,6 +5,14 @@ let saved={};
 try{saved=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{saved={}}
 const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify(saved))}catch{}};
 const setPanels=[...document.querySelectorAll('.practice-set')];
+let mathQueue=Promise.resolve();
+function typesetFeedback(feedback){
+  const math=window.MathJax;
+  if(!math?.startup?.promise||!feedback.querySelector('.equation,.math-inline'))return;
+  mathQueue=mathQueue.then(()=>math.startup.promise).then(()=>{
+    if(!feedback.hidden)return math.typesetPromise([feedback]);
+  }).catch(error=>console.warn('Could not render practice feedback math',error));
+}
 function updateProgress(panel){
   const cards=[...panel.querySelectorAll('.question-card')];
   const done=cards.filter(card=>saved[card.dataset.questionId]!==undefined);
@@ -14,28 +22,31 @@ function updateProgress(panel){
   panel.querySelector('[data-score-label]').textContent='T/F·객관식 정답 '+correct+' / '+objective.length;
   panel.querySelector('[data-progress-bar]').style.width=(done.length/cards.length*100)+'%';
 }
-function showResponse(card,value){
+function showResponse(card,value,moveFocus=false){
   const feedback=card.querySelector('[data-feedback]');
+  feedback.append(card.querySelector('[data-feedback-template]').content.cloneNode(true));
   feedback.hidden=false;
   card.classList.add('is-answered');
   if(card.dataset.type==='short'){
     card.querySelector('[data-reveal]').hidden=true;
-    return;
+  }else{
+    const chosen=Number(value),answer=Number(card.dataset.answer);
+    const buttons=[...card.querySelectorAll('[data-choice]')];
+    buttons.forEach(button=>{
+      const option=Number(button.dataset.choice);
+      button.disabled=true;
+      button.classList.toggle('is-selected',option===chosen);
+      button.classList.toggle('is-correct',option===answer);
+      button.classList.toggle('is-wrong',option===chosen&&chosen!==answer);
+    });
+    const correct=chosen===answer;
+    feedback.classList.toggle('is-wrong',!correct);
+    feedback.querySelector('[data-result]').textContent=correct
+      ? '정답입니다'
+      : '다시 확인하기 · 정답 '+(card.dataset.type==='tf'?buttons[answer].textContent:String.fromCharCode(65+answer));
   }
-  const chosen=Number(value),answer=Number(card.dataset.answer);
-  const buttons=[...card.querySelectorAll('[data-choice]')];
-  buttons.forEach(button=>{
-    const option=Number(button.dataset.choice);
-    button.disabled=true;
-    button.classList.toggle('is-selected',option===chosen);
-    button.classList.toggle('is-correct',option===answer);
-    button.classList.toggle('is-wrong',option===chosen&&chosen!==answer);
-  });
-  const correct=chosen===answer;
-  feedback.classList.toggle('is-wrong',!correct);
-  feedback.querySelector('[data-result]').textContent=correct
-    ? '정답입니다'
-    : '다시 확인하기 · 정답 '+(card.dataset.type==='tf'?buttons[answer].textContent:String.fromCharCode(65+answer));
+  if(moveFocus)feedback.focus({preventScroll:true});
+  typesetFeedback(feedback);
 }
 document.querySelectorAll('.question-card').forEach(card=>{
   const id=card.dataset.questionId;
@@ -43,19 +54,19 @@ document.querySelectorAll('.question-card').forEach(card=>{
   if(card.dataset.type==='short'){
     card.querySelector('[data-reveal]').addEventListener('click',()=>{
       if(saved[id]!==undefined)return;
-      saved[id]=true;persist();showResponse(card,true);updateProgress(card.closest('.practice-set'));
+      saved[id]=true;persist();showResponse(card,true,true);updateProgress(card.closest('.practice-set'));
     });
   }else{
     card.querySelectorAll('[data-choice]').forEach(button=>button.addEventListener('click',()=>{
       if(saved[id]!==undefined)return;
-      saved[id]=Number(button.dataset.choice);persist();showResponse(card,saved[id]);
+      saved[id]=Number(button.dataset.choice);persist();showResponse(card,saved[id],true);
       updateProgress(card.closest('.practice-set'));
     }));
   }
 });
 setPanels.forEach(updateProgress);
 function activateSet(id){
-  setPanels.forEach(panel=>{panel.hidden=panel.dataset.set!==id});
+  setPanels.forEach(panel=>{panel.inert=panel.hidden=panel.dataset.set!==id});
   document.querySelectorAll('[data-set-button]').forEach(button=>{
     button.setAttribute('aria-selected',String(button.dataset.setButton===id));
   });
@@ -70,7 +81,12 @@ document.querySelectorAll('[data-reset]').forEach(button=>button.addEventListene
     delete saved[card.dataset.questionId];
     card.classList.remove('is-answered');
     const feedback=card.querySelector('[data-feedback]');
-    feedback.hidden=true;feedback.classList.remove('is-wrong');
+    if(!feedback.hidden){
+      feedback.hidden=true;
+      window.MathJax?.typesetClear?.([feedback]);
+      feedback.replaceChildren();
+      feedback.classList.remove('is-wrong');
+    }
     if(card.dataset.type==='short')card.querySelector('[data-reveal]').hidden=false;
     else card.querySelectorAll('[data-choice]').forEach(option=>{
       option.disabled=false;

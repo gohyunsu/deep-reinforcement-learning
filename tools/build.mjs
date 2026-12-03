@@ -230,21 +230,23 @@ function renderQuestion(question, setId, index, number, english) {
     (question.homework ? '<span>' + question.homework.toUpperCase() + '</span>' : '') +
     (question.skill ? '<span>' + (question.skill === 'code' ? '손코딩' : '수식 유도') + '</span>' : '') + '</div>';
   const choices = question.type === 'short'
-    ? '<button type="button" class="reveal-button" data-reveal>답 확인하기</button>' +
-      '<div class="question-feedback" data-feedback hidden><strong>예시 답안</strong><div' + lang + '>' +
-      withMath(question.answer) + '</div><p>' + inlineMath(question.explanation) + '</p></div>'
+    ? '<button type="button" class="reveal-button" data-reveal>답 확인하기</button>'
     : '<div class="answer-options"' + lang + '>' + (question.type === 'tf'
       ? (english ? ['True', 'False'] : ['참 (T)', '거짓 (F)']) : question.choices)
       .map((choice, n) => '<button type="button" data-choice="' + n + '">' +
         (question.type === 'mc' ? '<span class="option-letter">' + String.fromCharCode(65 + n) + '</span>' : '') +
-        inlineMath(choice) + '</button>').join('') + '</div>' +
-      '<div class="question-feedback" data-feedback hidden aria-live="polite"><strong data-result></strong><p>' +
-      inlineMath(question.explanation) + '</p></div>';
+        inlineMath(choice) + '</button>').join('') + '</div>';
+  const answerHtml = question.type === 'short'
+    ? '<strong>예시 답안</strong><div' + lang + '>' + withMath(question.answer) + '</div>'
+    : '<strong data-result></strong>';
+  const feedback = '<div class="question-feedback" data-feedback tabindex="-1" hidden></div>' +
+    '<template data-feedback-template>' + answerHtml +
+    '<p>' + inlineMath(question.explanation) + '</p></template>';
   const answer = question.type === 'tf' ? (question.answer ? 0 : 1) : question.answer;
   return '<article class="question-card" id="' + id + '" data-question-id="' + id +
     '" data-type="' + question.type + (question.type === 'short' ? '' : '" data-answer="' + answer) + '" data-slide="' + question.slide +
     '" data-homework="' + (question.homework || '') + '">' + meta +
-    '<h3' + lang + '>' + inlineMath(question.prompt) + '</h3>' + choices +
+    '<h3' + lang + '>' + inlineMath(question.prompt) + '</h3>' + choices + feedback +
     '<div class="question-ref"><span>다시 읽기</span>' + refHtml(question.slide, question.homework) +
     '</div></article>';
 }
@@ -260,7 +262,7 @@ function writePractice(exam, sets) {
     const total = parts.reduce((count, [type]) => count + set[type].length, 0);
     const objectiveTotal = set.tf.length + set.mc.length;
     let number = 0;
-    return '<div class="practice-set" data-set="' + set.id + '"' + (setIndex ? ' hidden' : '') + '>' +
+    return '<div class="practice-set" data-set="' + set.id + '"' + (setIndex ? ' hidden inert' : '') + '>' +
       '<div class="set-heading"><h2>' + escapeHtml(set.title) + '</h2>' +
       '<button type="button" class="reset-button" data-reset="' + set.id + '">이 세트 다시 풀기</button></div>' +
       '<div class="set-progress"><div class="progress-copy"><strong data-progress-label>0 / ' + total + ' 확인</strong>' +
@@ -298,7 +300,7 @@ function writePractice(exam, sets) {
     '<footer class="site-footer">' + title + '</footer></main>';
   fs.writeFileSync(path.join(docs, exam + '/index.html'),
     shell(titleText, body, '../').replace('</body>',
-      '<script defer src="../assets/midterm.js"></script></body>'));
+      '<script defer src="../assets/midterm.js?v=2"></script></body>'));
 }
 function writeMidtermModels() {
   const tableHtml = groups.map((group, index) => '<section class="model-group" id="group-' + (index + 1) + '">' +
