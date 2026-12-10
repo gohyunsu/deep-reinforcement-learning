@@ -26,13 +26,14 @@
 
 [과제 1](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw1.html)은 BC와 DAgger, [과제 2](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw2.html)는 정책경사와 PPO, [과제 3](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw3.html)은 DQN을 다룹니다. [과제 4](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw4.html)는 SAC, [과제 5](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw5.html)는 CQL, [과제 6](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw6.html)는 dynamics model과 MPC, [과제 7](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw7.html)은 사람의 선호로 보상을 학습하는 RLHF를 다룹니다. 각 페이지는 구현할 함수와 데이터 흐름, 실험 질문을 함께 다루며 관련 슬라이드에서도 연결됩니다.
 
-## 중간고사 연습
+## 시험 대비
 
-[문제 풀기](https://gohyunsu.github.io/deep-reinforcement-learning/midterm/)에는 58문항으로 구성한 세 세트가 있습니다. 각 세트는 T/F 25문항, 객관식 4문항, 단답형 29문항이며, 범위는 Model-based RL 이전의 10개 강의 장과 HW1–3입니다. 선택형은 답을 선택하면 바로 채점하고, 단답형은 버튼으로 예시 답안을 공개합니다. 모든 문항에서 짧은 해설과 연결되는 슬라이드·과제로 이동할 수 있습니다. 진도는 브라우저에 저장되고 세트별로 초기화할 수 있습니다. [주요 모델 비교](https://gohyunsu.github.io/deep-reinforcement-learning/midterm/models.html)는 학습 자료, 핵심 업데이트, 강점과 한계를 네 계열로 묶어 정리합니다.
+[시험 범위와 핵심 정리](https://gohyunsu.github.io/deep-reinforcement-learning/review/)에서 주요 유도와 모델 비교, 과제별로 직접 작성할 코드를 한 번에 확인할 수 있습니다.
 
-## 기말고사 연습
+- [중간고사 연습](https://gohyunsu.github.io/deep-reinforcement-learning/midterm/)은 Model-based RL 이전 강의와 HW1–3을 다룹니다. 3세트에 각 58문항(T/F 25, 객관식 4, 단답형 29)이 있습니다. [주요 모델 비교](https://gohyunsu.github.io/deep-reinforcement-learning/midterm/models.html)에서 학습 자료, 업데이트, 강점과 한계를 확인할 수 있습니다.
+- [기말고사 연습](https://gohyunsu.github.io/deep-reinforcement-learning/final/)은 Model-based RL 이후 강의와 HW4–7을 다룹니다. 2세트에 각 60문항(T/F 20, 객관식 10, 단답형 30)이 있으며 영어 문제와 한국어 해설을 제공합니다.
 
-[기말고사 연습](https://gohyunsu.github.io/deep-reinforcement-learning/final/)은 Model-based RL부터 범용 모델의 로봇 제어까지의 강의와 HW4–7을 다룹니다. 2세트에 영어 문제 120개를 배치했습니다. 각 세트는 T/F 20개, 객관식 10개, 단답형 30개이며 수식 유도와 과제 TODO 손코딩 문제를 포함합니다. 한국어 해설과 관련 강의·과제는 답을 확인할 때 함께 볼 수 있습니다.
+두 연습 페이지에서 선택형은 바로 채점하고, 단답형은 예시 답안을 펼칠 수 있습니다. 해설과 관련 강의·과제 링크가 함께 나오며, 진도는 현재 브라우저에 저장됩니다.
 
 ## 프로젝트 구조
 

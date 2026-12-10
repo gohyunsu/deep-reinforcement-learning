@@ -61,12 +61,15 @@ function withMath(markdown) {
     return '@@MATHINLINE' + index + '@@';
   });
   let html = marked.parse(prepared, {gfm: true, breaks: false});
+  // Marked treats authored details as raw HTML, including Markdown in their inline labels.
+  html = html.replace(/<details>[\s\S]*?<\/details>/g, details =>
+    details.replace(/<(summary|p)>([\s\S]*?)<\/\1>/g, (_, tag, content) =>
+      '<' + tag + '>' + marked.parseInline(content, {gfm: true}) + '</' + tag + '>'));
   html = html.replace(/<p>@@MATHBLOCK(\d+)@@<\/p>/g, (_, index) =>
     '<div class="equation">\\[' + escapeHtml(tokens[Number(index)].formula) + '\\]</div>');
   html = html.replace(/@@MATHINLINE(\d+)@@/g, (_, index) =>
     '<span class="math-inline">\\(' + escapeHtml(tokens[Number(index)].formula) + '\\)</span>');
   html = html.replace(/<table>[\s\S]*?<\/table>/g, table => '<div class="table-scroll">' + table + '</div>');
-  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   if (/@@MATH(?:BLOCK|INLINE)\d+@@/.test(html)) throw new Error('Unreplaced math token');
   return html;
 }
@@ -96,7 +99,7 @@ function shell(pageTitle, body, prefix) {
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="description" content="Deep Reinforcement Learning — 슬라이드별 한국어 학습 가이드">' +
     '<title>' + escapeHtml(pageTitle) + ' · ' + title + '</title>' +
-    '<link rel="stylesheet" href="' + prefix + 'assets/site.css?v=3">' +
+    '<link rel="stylesheet" href="' + prefix + 'assets/site.css?v=4">' +
     '<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script></head>' +
     '<body data-prefix="' + prefix + '"><div class="reading-progress" aria-hidden="true"></div>' +
     '<header class="site-header"><a class="brand" href="' + prefix + 'index.html"><span class="brand-mark">π</span>' +
@@ -132,6 +135,7 @@ function writeIndex() {
     '<section id="lectures" class="learning-path"><h2>강의 목차</h2>' +
     '<div class="overview-grid">' + chapterCards('') + '</div></section>' +
     '<section id="exam-practice" class="learning-path midterm-home"><h2>시험 대비</h2>' +
+    '<p class="exam-overview-link"><a href="review/index.html">시험 범위와 핵심 정리 →</a></p>' +
     '<div class="overview-grid">' +
     '<a class="overview-card card-blue" href="midterm/index.html"><div class="overview-card-top">3세트 · 174문항</div><h3>중간고사 연습</h3><p>Model-based RL 이전 강의와 HW1–3</p></a>' +
     '<a class="overview-card card-blue" href="final/index.html"><div class="overview-card-top">' + finalSets.length + '세트 · ' + finalSets.reduce((total, set) => total + set.tf.length + set.mc.length + set.short.length, 0) + '문항</div><h3>기말고사 연습</h3><p>Model-based RL부터 범용 모델의 로봇 제어까지 · HW4–7</p></a>' +
@@ -221,6 +225,7 @@ function refHtml(slide, homework) {
 function midtermNav(current) {
   return '<nav class="midterm-nav" aria-label="중간고사 학습 메뉴">' +
     '<a href="../index.html">← 전체 목차</a>' +
+    '<a href="../review/index.html#midterm">핵심 정리</a>' +
     '<a class="' + (current === 'practice' ? 'is-current' : '') + '" href="index.html">문제 풀기</a>' +
     '<a class="' + (current === 'models' ? 'is-current' : '') + '" href="models.html">주요 모델 비교</a></nav>';
 }
@@ -258,15 +263,16 @@ function writePractice(exam, sets) {
   const english = exam === 'final';
   const titleText = english ? '기말고사 연습' : '중간고사 연습';
   const parts = [
-    ['tf', 'T/F', '참 또는 거짓을 고르면 바로 채점한다.'],
-    ['mc', '객관식', '가장 적절한 답을 하나 고른다.'],
-    ['short', '단답형', '종이에 먼저 답을 써 본 뒤 예시 답안과 비교한다.']
+    ['tf', 'T/F'],
+    ['mc', '객관식'],
+    ['short', '단답형']
   ];
   const setHtml = sets.map((set, setIndex) => {
     const total = parts.reduce((count, [type]) => count + set[type].length, 0);
     const objectiveTotal = set.tf.length + set.mc.length;
     let number = 0;
-    return '<div class="practice-set" data-set="' + set.id + '"' + (setIndex ? ' hidden inert' : '') + '>' +
+    return '<div class="practice-set" id="set-' + set.id + '" role="tabpanel" aria-labelledby="tab-' + set.id +
+      '" data-set="' + set.id + '"' + (setIndex ? ' hidden inert' : '') + '>' +
       '<div class="set-heading"><h2>' + escapeHtml(set.title) + '</h2>' +
       '<button type="button" class="reset-button" data-reset="' + set.id + '">이 세트 다시 풀기</button></div>' +
       '<div class="set-progress"><div class="progress-copy"><strong data-progress-label>0 / ' + total + ' 확인</strong>' +
@@ -274,41 +280,43 @@ function writePractice(exam, sets) {
       '<div class="progress-track"><span data-progress-bar></span></div></div>' +
       '<nav class="type-jump" aria-label="문항 유형">' + parts.map(([type, label]) =>
         '<a href="#' + set.id + '-' + type + '">' + label + ' ' + set[type].length + '</a>').join('') + '</nav>' +
-      parts.map(([type, label, intro]) =>
+      parts.map(([type, label]) =>
         '<section class="question-group" id="' + set.id + '-' + type + '"><div class="group-heading"><h2>' + label +
-        ' <span>' + set[type].length + '문항</span></h2><p>' + intro + '</p></div>' +
+        ' <span>' + set[type].length + '문항</span></h2></div>' +
         set[type].map((question, index) => renderQuestion(question, set.id, index, ++number, english)).join('') +
         '</section>').join('') + '</div>';
   }).join('');
   const navigation = english
     ? '<nav class="midterm-nav" aria-label="시험 대비 메뉴"><a href="../index.html">← 전체 목차</a>' +
-      '<a href="../midterm/index.html">중간고사 연습</a><a class="is-current" href="index.html" aria-current="page">기말고사 연습</a></nav>'
+      '<a href="../review/index.html#final">핵심 정리</a><a href="../midterm/index.html">중간고사 연습</a>' +
+      '<a class="is-current" href="index.html" aria-current="page">기말고사 연습</a></nav>'
     : midtermNav('practice');
   const intro = english
-    ? 'Model-based RL부터 범용 모델의 로봇 제어까지의 강의와 HW4–7을 연습한다. 문제는 영어로, 해설은 한국어로 제공한다.'
-    : 'Model-based RL 이전 강의와 HW1–3을 다룬다. 개념 확인부터 수식과 코드까지 세 세트로 연습한다.';
+    ? 'Model-based RL 이후 강의와 HW4–7을 다룬다. 문제는 영어, 해설은 한국어다.'
+    : 'Model-based RL 이전 강의와 HW1–3을 다룬다.';
   const notices = english
     ? '<details class="exam-notice"><summary>12월 12일 기말고사 안내</summary>' +
       '<p><strong>12월 12일(토) 10:05–12:00 · 302-209</strong></p>' +
       '<p>10:05 전에 입실하고, 필기구를 가져와 옆자리를 비워 앉는다. 시험 시작 전에 휴대전화와 스마트워치 등 전자기기의 전원을 끄고 가방에 넣는다. Closed book으로 진행하며 전자기기, AI, 책, 추가 용지는 사용할 수 없다.</p></details>'
-    : '<div class="midterm-hero-link"><a href="models.html">주요 모델 비교표 보기 →</a></div>';
+    : '';
   const body = '<main class="midterm-main" data-exam="' + exam + '">' + navigation +
     '<section class="midterm-hero"><h1>' + titleText + '</h1><p>' + intro + '</p>' +
     '<div class="coverage-strip"><span>세트별 T/F ' + sets[0].tf.length + ' · 객관식 ' + sets[0].mc.length +
     ' · 단답형 ' + sets[0].short.length + '</span><span>총 ' + sets.length + '세트</span>' +
     (english ? '<span>수식 유도와 과제 TODO 포함</span>' : '') + '</div>' + notices + '</section>' +
     '<div class="set-tabs" role="tablist" aria-label="연습 세트">' +
-    sets.map((set, index) => '<button type="button" role="tab" data-set-button="' + set.id +
-      '" aria-selected="' + (index === 0) + '">' + escapeHtml(set.title) + '</button>').join('') +
+    sets.map((set, index) => '<button type="button" role="tab" id="tab-' + set.id + '" data-set-button="' + set.id +
+      '" aria-controls="set-' + set.id + '" aria-selected="' + (index === 0) + '"' +
+      (index ? ' tabindex="-1"' : '') + '>' + escapeHtml(set.title) + '</button>').join('') +
     '</div><div id="practice-sets">' + setHtml + '</div>' +
     '<footer class="site-footer">' + title + '</footer></main>';
   fs.writeFileSync(path.join(docs, exam + '/index.html'),
     shell(titleText, body, '../').replace('</body>',
-      '<script defer src="../assets/midterm.js?v=2"></script></body>'));
+      '<script defer src="../assets/midterm.js?v=3"></script></body>'));
 }
 function writeMidtermModels() {
   const tableHtml = groups.map((group, index) => '<section class="model-group" id="group-' + (index + 1) + '">' +
-    '<div class="section-kicker">0' + (index + 1) + ' / 04</div><h2>' + escapeHtml(group.title) + '</h2>' +
+    '<h2>' + escapeHtml(group.title) + '</h2>' +
     '<p>' + escapeHtml(group.intro) + '</p><div class="model-table-scroll"><table class="model-table">' +
     '<thead><tr><th scope="col">모델·추정량</th><th scope="col">학습 자료</th><th scope="col">핵심 업데이트</th>' +
     '<th scope="col">강점</th><th scope="col">주의할 점</th><th scope="col">연결</th></tr></thead><tbody>' +
@@ -317,15 +325,13 @@ function writeMidtermModels() {
       '<td class="model-links">' + refHtml(row[5], row[6]) + '</td></tr>').join('') +
     '</tbody></table></div></section>').join('');
   const body = '<main class="midterm-main">' + midtermNav('models') +
-    '<section class="midterm-hero"><div class="eyebrow">MODEL COMPARISON</div><h1>주요 모델 비교</h1>' +
+    '<section class="midterm-hero"><h1>주요 모델 비교</h1>' +
     '<div class="midterm-notation">' + withMath('각 방법이 어떤 자료를 모으고, 어느 값을 바꾸는지 비교한다. ' +
     '$s$는 상태, $a$는 행동, $r$은 보상, $d$는 실제 종료 표시, $\\gamma$는 할인율이다. ' +
     '$\\pi$는 정책이고 $Q$와 $V$는 각각 행동가치와 상태가치다. ' +
     '$\\widehat A_t$는 advantage 추정치, $\\delta$는 TD 잔차다. ' +
     'PPO의 $\\rho_t$는 수집 정책 대비 새 정책의 행동 확률비이며, $\\bar\\rho_t$는 이를 clip한 값이다.') + '</div>' +
-    '<div class="coverage-strip"><span>Model-based RL 이전 범위</span><span>HW1–3 연결</span>' +
-    '<span>4계열 · ' + groups.reduce((sum, group) => sum + group.rows.length, 0) + '개 항목</span></div>' +
-    '<div class="midterm-hero-link"><a href="index.html">연습 문제로 돌아가기 →</a></div></section>' +
+    '</section>' +
     '<nav class="type-jump" aria-label="모델 계열">' +
     groups.map((group, index) => '<a href="#group-' + (index + 1) + '">' + escapeHtml(group.title) + '</a>').join('') +
     '</nav>' + tableHtml +
@@ -337,10 +343,23 @@ function writeMidtermModels() {
   fs.writeFileSync(path.join(docs, 'midterm/models.html'), shell('주요 모델 비교', body, '../'));
 }
 
+function writeExamReview() {
+  const content = fs.readFileSync(path.join(root, 'content/exam-review.md'), 'utf8');
+  const body = '<main class="midterm-main">' +
+    '<nav class="midterm-nav" aria-label="시험 대비 메뉴"><a href="../index.html">← 전체 목차</a>' +
+    '<a href="../midterm/index.html">중간고사 연습</a><a href="../final/index.html">기말고사 연습</a></nav>' +
+    '<section class="midterm-hero"><h1>시험 범위와 핵심 정리</h1>' +
+    '<nav class="type-jump" aria-label="시험 범위"><a href="#midterm">중간고사</a><a href="#final">기말고사</a></nav></section>' +
+    '<article class="assignment-content explanation">' + withMath(content) + '</article>' +
+    '<footer class="site-footer">' + title + '</footer></main>';
+  fs.writeFileSync(path.join(docs, 'review/index.html'), shell('시험 범위와 핵심 정리', body, '../'));
+}
+
 fs.mkdirSync(path.join(docs, 'lecture'), {recursive: true});
 fs.mkdirSync(path.join(docs, 'assignments'), {recursive: true});
 fs.mkdirSync(path.join(docs, 'midterm'), {recursive: true});
 fs.mkdirSync(path.join(docs, 'final'), {recursive: true});
+fs.mkdirSync(path.join(docs, 'review'), {recursive: true});
 fs.mkdirSync(path.join(docs, 'assets'), {recursive: true});
 writeIndex();
 chapters.forEach(writeLecture);
@@ -348,6 +367,7 @@ assignments.forEach(writeAssignment);
 writePractice('midterm', midtermSets);
 writePractice('final', finalSets);
 writeMidtermModels();
+writeExamReview();
 const search = chapters.flatMap(chapter => chapter.slides.map(slide => ({
   chapter: chapter.id, chapterTitle: chapter.title, slide: slide.number, title: slide.title,
   text: slide.markdown.replace(/<[^>]+>|\$\$?/g, ' ').replace(/[*_#|\\]/g, ' ').replace(/\s+/g, ' ')

@@ -5,6 +5,7 @@ let saved={};
 try{saved=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{saved={}}
 const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify(saved))}catch{}};
 const setPanels=[...document.querySelectorAll('.practice-set')];
+const setTabs=[...document.querySelectorAll('[data-set-button]')];
 let mathQueue=Promise.resolve();
 function typesetFeedback(feedback){
   const math=window.MathJax;
@@ -67,14 +68,24 @@ document.querySelectorAll('.question-card').forEach(card=>{
 setPanels.forEach(updateProgress);
 function activateSet(id){
   setPanels.forEach(panel=>{panel.inert=panel.hidden=panel.dataset.set!==id});
-  document.querySelectorAll('[data-set-button]').forEach(button=>{
-    button.setAttribute('aria-selected',String(button.dataset.setButton===id));
+  setTabs.forEach(button=>{
+    const selected=button.dataset.setButton===id;
+    button.setAttribute('aria-selected',String(selected));
+    button.tabIndex=selected?0:-1;
   });
 }
-document.querySelectorAll('[data-set-button]').forEach(button=>button.addEventListener('click',()=>{
-  activateSet(button.dataset.setButton);
-  button.scrollIntoView({block:'nearest',inline:'nearest'});
-}));
+setTabs.forEach((button,index)=>{
+  button.addEventListener('click',()=>activateSet(button.dataset.setButton));
+  button.addEventListener('keydown',event=>{
+    const last=setTabs.length-1;
+    const navigation={ArrowLeft:index===0?last:index-1,ArrowRight:index===last?0:index+1,Home:0,End:last};
+    if(!Object.hasOwn(navigation,event.key))return;
+    event.preventDefault();
+    const nextTab=setTabs[navigation[event.key]];
+    activateSet(nextTab.dataset.setButton);
+    nextTab.focus();
+  });
+});
 document.querySelectorAll('[data-reset]').forEach(button=>button.addEventListener('click',()=>{
   const panel=document.querySelector('.practice-set[data-set="'+button.dataset.reset+'"]');
   panel.querySelectorAll('.question-card').forEach(card=>{

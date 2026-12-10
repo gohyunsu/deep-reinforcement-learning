@@ -1,0 +1,112 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Deep Reinforcement Learning — 슬라이드별 한국어 학습 가이드"><title>시험 범위와 핵심 정리 · Deep Reinforcement Learning</title><link rel="stylesheet" href="../assets/site.css?v=4"><script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script></head><body data-prefix="../"><div class="reading-progress" aria-hidden="true"></div><header class="site-header"><a class="brand" href="../index.html"><span class="brand-mark">π</span><span class="brand-title">Deep Reinforcement Learning</span></a><button type="button" class="search-trigger" data-search-trigger aria-label="전체 검색 열기"><span>⌕</span> 검색 <kbd>/</kbd></button></header><main class="midterm-main"><nav class="midterm-nav" aria-label="시험 대비 메뉴"><a href="../index.html">← 전체 목차</a><a href="../midterm/index.html">중간고사 연습</a><a href="../final/index.html">기말고사 연습</a></nav><section class="midterm-hero"><h1>시험 범위와 핵심 정리</h1><nav class="type-jump" aria-label="시험 범위"><a href="#midterm">중간고사</a><a href="#final">기말고사</a></nav></section><article class="assignment-content explanation"><h2 id="midterm">중간고사 · Model-based RL 이전, HW1–3</h2>
+
+<p>한 세트는 <strong>T/F 25문항, 객관식 4문항, 단답형 29문항</strong>이다. 공식만 적기 전에 평균이 <strong>어떤 정책의 표본</strong>에 대한 것인지 확인한다. 같은 Q라도 정책 평가에서는 다음 행동을 정책으로 평균하고, 최적화에서는 가장 큰 값을 고른다.</p>
+<h3>보상에서 정책 갱신까지</h3>
+<p><span class="math-inline">\(s_t,a_t\)</span>는 시점 <span class="math-inline">\(t\)</span>의 상태와 행동, <span class="math-inline">\(r_t\)</span>는 그 행동 직후의 보상이다. <span class="math-inline">\(\gamma\)</span>는 할인율이다. 현재부터의 반환을 <span class="math-inline">\(G_t\)</span>라 하면 <span class="math-inline">\(G_t=r_t+\gamma G_{t+1}\)</span>이다. 정책 <span class="math-inline">\(\pi\)</span> 아래에서 상태만 고정하고 평균하면 <span class="math-inline">\(V^\pi(s)\)</span>, 첫 행동까지 고정하면 <span class="math-inline">\(Q^\pi(s,a)\)</span>를 얻는다. 둘의 차이 <span class="math-inline">\(A^\pi(s,a)=Q^\pi(s,a)-V^\pi(s)\)</span>는 그 행동이 정책의 평균 선택보다 얼마나 나은지 나타낸다. <a href="../lecture/02-1.html#s16">MDP와 반환</a> · <a href="../lecture/03-1.html#s17">행동가치와 advantage</a></p>
+<p>정책경사는 각 행동의 로그확률 기울기에 그 행동 이후의 성과를 곱한다. 시작 시점이 기준인 할인 목적을 정확히 미분하면 <span class="math-inline">\(\gamma^tG_t\)</span>가 곱해진다. 상태에만 의존하는 baseline은 상태를 고정했을 때 점수 함수의 평균이 0이므로 뺄 수 있다. GAE는 baseline을 뺀 여러 길이의 추정치를 TD 잔차의 합으로 계산한다. PPO에서는 그 advantage를 고정하고, 새 정책과 수집 정책의 로그확률 <strong>차이를 지수화</strong>해 비율을 만들고 목적의 추가 이득을 제한한다. <a href="../lecture/03-1.html#s13">Reward-to-go</a> · <a href="../lecture/03-2.html#s09">GAE</a> · <a href="../lecture/03-2.html#s18">PPO-Clip</a></p>
+<h3>가치 목표와 데이터 범위</h3>
+<p>DQN의 목표는 <span class="math-inline">\(y_t=r_t+\gamma(1-d_t)\max_b Q_{\mathrm{target}}(s_{t+1},b)\)</span>다. <span class="math-inline">\(d_t\)</span>는 실제 종료 표시, <span class="math-inline">\(b\)</span>는 다음 행동 후보다. Double DQN에서는 온라인 망이 다음 행동을 고르고 target 망이 그 한 행동을 평가한다. 온라인·오프라인 RL 모두 자료에 드문 행동의 Q가 잘못 클 수 있다. Offline RL에서는 그 행동을 실제로 다시 실행해 값을 바로잡기 어렵다. CQL은 기록 행동에 비해 다른 행동의 Q를 과하게 높이는 데 벌점을 주고, IQL은 데이터 행동의 가치로 다음 상태를 평가한다. <a href="../lecture/04-1.html#s27">Double DQN</a> · <a href="../lecture/06.html#s08">Offline RL의 coverage</a> · <a href="../midterm/models.html">전체 모델 비교</a></p>
+<h3>HW1–3 손코딩</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>과제</th>
+<th>직접 써 볼 코드</th>
+<th>틀리기 쉬운 지점</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="../assignments/hw1.html">HW1 · BC와 DAgger</a></td>
+<td>독립 Normal의 행동축 로그밀도 합, 동일 인덱스로 replay 추출, 현재 정책 관측에 전문가 행동 다시 붙이기</td>
+<td>관측과 행동의 짝, 행동축과 배치축</td>
+</tr>
+<tr>
+<td><a href="../assignments/hw2.html">HW2 · 정책경사와 PPO</a></td>
+<td>뒤에서부터 반환과 GAE를 갱신하는 루프, 이전·현재 로그확률로 PPO 손실 계산</td>
+<td>궤적 경계, 이전 로그확률과 advantage 고정</td>
+</tr>
+<tr>
+<td><a href="../assignments/hw3.html">HW3 · DQN</a></td>
+<td>현재 행동 Q를 gather, 다음 행동 선택·평가, 실제 종료 마스크로 목표 계산</td>
+<td>다음 Q의 shape이 <span class="math-inline">\([B]\)</span>인지, target에만 경사를 끊는지</td>
+</tr>
+</tbody></table></div>
+<p><a href="../midterm/index.html">중간고사 연습 세트</a></p>
+<h2 id="final">기말고사 · Model-based RL 이후, HW4–7</h2>
+
+<p>연습은 <strong>세트마다 T/F 20문항, 객관식 10문항, 단답형 30문항</strong>이다. 모형이 어디에서 추정한 값을 쓰는지 먼저 읽는다. Q, 미래 상태, 학습한 보상은 모두 잘못 추정될 수 있다. 예측값을 더 크게 만드는 행동이 실제로도 좋은지 확인할 신호가 필요하다.</p>
+<h3>어떤 결과를 예측하고 어디에 쓸까</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>방법</th>
+<th>학습하거나 계산하는 것</th>
+<th>시험에서 비교할 지점</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="../lecture/07-1.html#s22">MPC·CEM</a></td>
+<td>후보 행동열을 예측 모델에서 평가</td>
+<td>첫 행동만 실행하고 실제 다음 관측에서 다시 계획한다.</td>
+</tr>
+<tr>
+<td><a href="../lecture/07-1.html#s26">Dyna·MBPO</a></td>
+<td>실제 replay 상태에서 시작한 가상 전이</td>
+<td>가상 rollout은 정책 학습용 자료다. 길게 생성할수록 모델 오차에 더 많이 노출된다.</td>
+</tr>
+<tr>
+<td><a href="../lecture/07-2.html#s14">Dreamer</a> · <a href="../lecture/07-2.html#s26">TD-MPC</a></td>
+<td>잠재공간에서 보상과 미래를 예측</td>
+<td>Dreamer는 상상으로 정책을 학습한다. TD-MPC는 실행 시 짧게 계획하고 끝 가치를 더한다.</td>
+</tr>
+<tr>
+<td><a href="../lecture/09-1.html#s37">AlphaGo·AlphaGo Zero</a></td>
+<td>규칙 모델로 수를 전개하고 트리 통계를 계산</td>
+<td>AlphaGo는 가치망과 rollout을 섞고, Zero는 가치망으로 잎을 평가한다. Zero의 정책은 self-play에서 얻은 방문 분포를 맞춘다.</td>
+</tr>
+<tr>
+<td><a href="../lecture/14-2.html#s11">Decision Transformer</a> · <a href="../lecture/14-2.html#s34">World Action Models</a></td>
+<td>기록된 반환 조건으로 행동을 예측하거나, 행동과 미래 관측을 함께 학습</td>
+<td>기록에서 본 높은 반환과 행동의 높은 기대 반환을 구별한다. 미래 관측을 함께 학습해도 실행 시 생성 여부는 모델 설계에 달려 있다.</td>
+</tr>
+</tbody></table></div>
+<p>MCTS는 선택, 확장, 평가, backup 순으로 한 번 탐색한다. <span class="math-inline">\(N\)</span>회 방문한 간선의 평균이 <span class="math-inline">\(Q\)</span>이고 새 결과가 <span class="math-inline">\(u\)</span>라면 새 평균은 <span class="math-inline">\((NQ+u)/(N+1)\)</span>이다. <span class="math-inline">\(u\)</span>는 그 간선에서 둘 차례인 선수 관점의 값이다. 백 차례인 잎의 가치가 <span class="math-inline">\(+0.6\)</span>이면 바로 앞 흑의 간선에는 <span class="math-inline">\(-0.6\)</span>이 들어간다. 탐색 중에는 가치와 탐색 보너스를 함께 보고, AlphaGo Zero의 정책 학습에는 루트의 방문 횟수 분포를 쓴다. <a href="../lecture/09-1.html#s12">Backup 계산</a> · <a href="../lecture/09-1.html#s18">탐색 우선순위</a></p>
+<h3>보상, 표현, 시간에서 놓치기 쉬운 조건</h3>
+<ul>
+<li><strong>보상과 선호.</strong> <span class="math-inline">\(\tau_j\)</span>를 <span class="math-inline">\(j\)</span>번째 궤적, <span class="math-inline">\(U_j=R_\phi(\tau_j)\)</span>를 학습한 보상의 합이라 하자. Bradley–Terry에서 두 번째를 선호할 확률은 <span class="math-inline">\(\sigma(U_2-U_1)\)</span>이고, <span class="math-inline">\(\sigma(x)=1/(1+e^{-x})\)</span>다. 길이가 같으면 매 단계에 더한 상수가 점수 차이에서 빠진다. DPO에서는 같은 prompt의 두 응답을 비교할 때 정책의 정규화 상수가 빠진다. <a href="../lecture/09-2.html#s26">선호 손실</a> · <a href="../lecture/10-1.html#s38">DPO의 KL과 로그비</a></li>
+<li><strong>Skill discovery와 계층 제어.</strong> DIAYN은 상태에서 skill을 구별할 수 있게 하고, 거리 기반 방법은 움직일 수 있는 방향과 범위를 표현에 담으려 한다. 상위 정책이 고른 skill이 원시 행동을 <span class="math-inline">\(H\)</span>번 실행했다면 종료 뒤 가치에는 한 단계 할인율 <span class="math-inline">\(\gamma\)</span>를 <span class="math-inline">\(H\)</span>번 곱한다. 종료 상태가 다음 skill의 시작 분포에 들어가는지도 확인한다. <a href="../lecture/10-2.html#s20">DIAYN의 정보량</a> · <a href="../lecture/12-1.html#s21">Skill 단위 Bellman 식</a></li>
+<li><strong>Sim-to-real과 전신 제어.</strong> 같은 발 위치가 조명 때문에 다르게 보이면 관측 격차, 같은 발을 디뎠는데 마찰 때문에 미끄러지면 동역학 격차다. 동작을 닮는 보상과 실제 과제를 마치는 보상도 따로 확인한다. <a href="../lecture/13-1.html#s06">현실 격차</a> · <a href="../lecture/13-2.html#s36">RMA의 제어와 적응 주기</a> · <a href="../lecture/14-1.html#s19">동작 추종과 과제 보상</a></li>
+<li><strong>픽셀과 로봇 제어.</strong> CURL의 positive는 같은 replay 관측의 두 변형이다. SADA에서는 강한 증강을 입력에 적용하면서 TD 비교 기준을 공유한다. 로봇은 카메라를 옮겨 관측 가능성을 바꿀 수 있으며, 시연 한 번의 실행 시간과 반복 실험에서 얻은 성공률은 각각 따로 집계한다. <a href="../lecture/15-1.html#s03">CURL</a> · <a href="../lecture/15-1.html#s10">SADA</a> · <a href="../lecture/15-2.html#s07">능동 관측</a></li>
+</ul>
+<h3>HW4–7 손코딩</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>과제</th>
+<th>직접 써 볼 코드</th>
+<th>틀리기 쉬운 지점</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="../assignments/hw4.html">HW4 · SAC</a></td>
+<td>score-function actor와 reparameterized actor, 두 critic의 backup, target 갱신</td>
+<td>score-function은 표본 행동을 고정하고, reparameterization에서는 행동을 통해서도 미분한다.</td>
+</tr>
+<tr>
+<td><a href="../assignments/hw5.html">HW5 · CQL</a></td>
+<td>기록 행동 Q를 꺼내고 전체 행동의 log-sum-exp에서 뺀 뒤 TD 손실에 더하기</td>
+<td>두 배열의 shape은 <span class="math-inline">\([B]\)</span>다. 고정할 값은 TD 목표다.</td>
+</tr>
+<tr>
+<td><a href="../assignments/hw6.html">HW6 · 모델과 MPC</a></td>
+<td>정규화한 상태 변화량 예측·복원, 모델별 rollout, CEM elite 갱신</td>
+<td>모델·후보·시간축을 구별한다. 후보 점수는 모델별 반환을 다 계산한 뒤 평균한다.</td>
+</tr>
+<tr>
+<td><a href="../assignments/hw7.html">HW7 · 선호 보상</a></td>
+<td>시간축 보상 합, 두 logits의 soft-target cross entropy, rollout 보상 교체</td>
+<td>라벨 <span class="math-inline">\(m\)</span>은 두 번째 궤적의 비중이므로 목표 분포는 <span class="math-inline">\((1-m,m)\)</span>이다.</td>
+</tr>
+</tbody></table></div>
+<p><a href="../final/index.html">기말고사 연습 세트</a></p>
+</article><footer class="site-footer">Deep Reinforcement Learning</footer></main><dialog id="slide-dialog" class="slide-dialog"><button type="button" class="dialog-close" data-dialog-close aria-label="이미지 닫기">×</button><img alt="확대한 슬라이드"><p></p></dialog><dialog id="search-dialog" class="search-dialog"><div class="search-panel"><div class="search-input-row"><span>⌕</span><input type="search" id="search-input" placeholder="개념, 사례, 수식 검색" aria-label="전체 내용 검색"><button type="button" data-search-close aria-label="검색 닫기">×</button></div><div id="search-results" class="search-results"></div><p class="search-hint">슬라이드 제목과 설명을 함께 검색합니다. Esc로 닫기</p></div></dialog><script src="../assets/search-index.js"></script><script src="../assets/site.js"></script></body></html>

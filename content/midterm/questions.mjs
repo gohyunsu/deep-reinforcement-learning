@@ -1,13 +1,17 @@
 // Each row: lecture slide (optionally @homework); prompt; answer; explanation.
 // Multiple choice rows: reference; prompt; choices separated by ~; zero-based answer; explanation.
+// Homework references can add :code and a #suffix for revised questions.
 const parse = (raw, type) => raw.trim().split('\n').map((line, index) => {
   const parts = line.split(';').map(part => part.trim());
   if (parts.length !== (type === 'mc' ? 5 : 4)) throw new Error(`Malformed ${type} row ${index + 1}: ${line}`);
   const [reference, prompt, rawAnswer, explanation] = type === 'mc'
     ? [parts[0], parts[1], parts[3], parts[4]] : parts;
-  const [slide, homework] = reference.split('@');
-  const answer = type === 'tf' ? rawAnswer === 'T' : type === 'mc' ? Number(rawAnswer) : rawAnswer;
-  return {type, slide, homework: homework || null, prompt, answer,
+  const [slide, homework, skill, revision] =
+    reference.match(/^(\d{2}(?:-\d)?:\d{2})(?:@(hw[1-3]))?(?::(code))?(?:#([a-z-]+))?$/)?.slice(1) ?? [];
+  if (!slide || (type === 'tf' && !['T', 'F'].includes(rawAnswer))) throw new Error('Invalid midterm row: ' + line);
+  const answer = type === 'tf' ? rawAnswer === 'T' : type === 'mc' ? Number(rawAnswer)
+    : skill === 'code' ? '~~~python\n' + rawAnswer.replaceAll('\\n', '\n') + '\n~~~' : rawAnswer;
+  return {type, slide, homework: homework ?? null, skill: skill ?? null, revision, prompt, answer,
     choices: type === 'mc' ? parts[2].split('~').map(s => s.trim()) : null, explanation};
 });
 
@@ -49,7 +53,7 @@ export const sets = [
 `, 'mc'),
     short: parse(String.raw`
 01-1:06; agent–environment 상호작용의 한 단계를 상태·행동·보상·다음 상태로 적어 보자.; (sₜ, aₜ, rₜ, sₜ₊₁); agent는 sₜ에서 aₜ를 고르고 환경은 rₜ와 sₜ₊₁을 돌려준다.
-01-2:08@hw1; HW1 연속 행동 BC에서 dist.log_prob(actions)의 모양이 [B,d_a]일 때 scalar loss 코드는?; <code>-dist.log_prob(actions).sum(-1).mean()</code>; 행동 축을 합쳐 시연별 로그밀도를 만든 뒤 batch 평균을 취한다.
+01-2:08@hw1:code; HW1 연속 행동 BC에서 <code>dist.log_prob(actions)</code>가 $[B,d_a]$일 때 스칼라 손실을 계산하라.; loss = -dist.log_prob(actions).sum(dim=-1).mean(); 독립적인 행동 성분의 로그밀도를 합치면 표본당 값 하나가 된다. 그 값을 배치에서 평균하고 음수를 취해 목적을 최소화한다.
 01-2:13@hw1; BC에서 작은 단일 단계 오차가 긴 궤적에서 커지는 이유는?; 방문 상태 분포의 이동과 누적 오류; 잘못된 행동이 학습하지 않은 상태를 만들고 그곳의 추가 오류가 다시 상태를 바꾼다.
 01-2:19@hw1; HW1의 trajs[i]["action"]을 DAgger에서 갱신할 때 expert에게 넘길 배열 키는?; <code>trajs[i]["observation"]</code>; 실행한 학습 정책의 방문 관측을 전문가가 재라벨링한다.
 02-1:20; Markov 성질을 수식이나 말로 쓰자.; $P(s_{t+1}\mid s_0,a_0,\ldots,s_t,a_t)=P(s_{t+1}\mid s_t,a_t)$; 충분한 현재 상태와 행동을 알면 더 먼 과거가 다음 상태 분포에 필요 없다.
@@ -64,9 +68,9 @@ export const sets = [
 03-1:29; Advantage Aπ(s,a)의 정의와 부호 해석은?; Aπ=Qπ−Vπ, 양수면 상태 평균보다 좋은 행동; actor는 양의 advantage 행동 확률을 높이는 방향으로 갱신한다.
 03-2:09@hw2; 실제 종료 표시 $d_t$를 포함한 한 단계 TD 잔차 $\delta_t$를 적자.; $\delta_t=r_t+\gamma(1-d_t)V_\phi(s_{t+1})-V_\phi(s_t)$; $d_t=1$이면 뒤의 가치가 빠져 $r_t-V_\phi(s_t)$가 남는다. 시간 제한과 실제 종료는 구분한다.
 03-2:09@hw2; 같은 rollout의 잔차가 $\delta_t,\ldots,\delta_{T-1}$일 때 GAE를 합으로 적자.; $\widehat A_t=\sum_{l=0}^{T-t-1}(\gamma\lambda)^l\delta_{t+l}$; 마지막 잔차 뒤에는 새 episode의 잔차를 이어 붙이지 않는다. $\lambda=0$이면 첫 잔차만 남는다.
-03-2:18@hw2; HW2 ppo_update에서 새·옛 로그확률로 ratio를 만드는 PyTorch 한 줄은?; <code>ratio = torch.exp(logp - old_logp)</code>; old_logp는 rollout을 만든 정책의 값으로 고정한다.
+03-1:13@hw2:code#discounted-return; HW2의 <code>_discounted_reward_to_go</code> 안에서 <code>rewards</code>와 <code>self.gamma</code>로 시점별 반환을 계산해 반환하라.; ret = np.empty_like(rewards, dtype=np.float32)\nrunning = 0.0\nfor t in range(len(rewards) - 1, -1, -1):\n    running = rewards[t] + self.gamma * running\n    ret[t] = running\nreturn ret; 마지막 시점 뒤의 반환은 0이다. 이 루프는 궤적 하나에 적용하므로 뒤 episode의 보상이 섞이지 않는다.
 04-1:06; Bellman 최적성 식의 Q 버전을 쓰자.; $Q^*(s,a)=\mathbb E[r+\gamma\max_{a'}Q^*(s',a')\mid s,a]$; 다음 행동의 최대 가치를 한 단계 전으로 전파한다.
-04-1:16@hw3; HW3에서 [B,m] Q와 [B] action으로 실행 행동의 Q를 고르는 PyTorch 식은?; <code>qa.gather(1, action.long()[:, None])[:, 0]</code>; gather의 행동 인덱스는 [B,1]이어야 결과가 [B]가 된다.
+04-1:16@hw3:code; HW3에서 <code>qa_values</code>가 $[B,m]$, <code>action</code>이 $[B]$일 때 각 표본에서 실행한 행동의 Q를 $[B]$로 꺼내라.; q_values = qa_values.gather(1, action.long()[:, None]).squeeze(1); gather에 들어가는 정수 인덱스는 $[B,1]$이다. 끝에서 행동축만 없애므로 $B=1$이어도 배치축이 남는다.
 04-1:18@hw3; 이산 행동 ε-greedy의 행동 선택 원칙은?; 확률 ε로 무작위, 나머지로 greedy 행동; 초기 탐색에 큰 ε를 두고 점차 낮추는 것이 일반적이다.
 04-1:27@hw3; HW3 Double DQN의 next_action을 구하는 망과 next_q를 읽는 망은?; online critic의 argmax와 target critic의 gather; 선택과 평가의 잡음 결합을 줄인다.
 04-1:29; 중간 종료 없이 $n$개 전이를 관측했다. $n$-step Q 목표는 어느 상태에서 bootstrap하며 어떤 할인을 붙이는가?; $s_{t+n}$의 목표 Q에 $\gamma^n$을 곱한다.; $r_t$부터 $r_{t+n-1}$까지는 관측 보상을 더한다. 마지막 전이가 실제 종료로 끝났다면 미래 Q는 더하지 않는다.
@@ -116,7 +120,7 @@ export const sets = [
 `, 'mc'),
     short: parse(String.raw`
 01-1:07; 즉시 보상 최적화와 누적 반환 최적화의 차이를 한 문장으로 설명하자.; 누적 반환은 현재 행동이 미래 상태·보상에 주는 영향까지 본다.; 순차 결정에서는 탐색이나 준비 행동의 즉시 보상이 작아도 미래 성과가 클 수 있다.
-01-2:08@hw1; HW1 forward에서 평균망 출력과 학습된 logstd로 Gaussian 분포를 반환하는 핵심 두 줄은?; <code>std = torch.exp(self.logstd)</code>와 <code>return distributions.Normal(self.mean_net(observation), std)</code>; 표준편차는 양수여야 하며 행동 차원에 broadcasting된다.
+01-2:08@hw1:code; HW1에서 <code>observation</code>, <code>self.mean_net</code>, <code>self.logstd</code>로 Normal 행동 분포를 반환하라.; mean = self.mean_net(observation)\nstd = torch.exp(self.logstd)\nreturn distributions.Normal(mean, std); 지수화한 표준편차는 양수다. 행동 차원별 표준편차는 배치의 각 관측에 공유된다.
 01-2:19@hw1; HW1 DAgger의 trajs[i]["action"]에 넣을 전문가 호출 식은?; <code>expert_policy.get_action(trajs[i]["observation"])</code>; 학습 정책이 방문한 관측 전체를 전문가가 재라벨링한다.
 01-2:35; diffusion policy의 생성 절차와 장점 하나를 말하자.; 잡음에서 반복 denoising해 행동을 만들며 다봉 분포를 표현한다.; 한 상태에서 여러 그럴듯한 행동 모드를 모형화하기 좋다.
 02-1:23; Markov chain에 무엇을 더하면 MRP가 되는가?; 보상 함수와 보통 할인율.; 상태 전이만 가진 과정에 누적 보상의 개념을 더한다.
@@ -130,11 +134,11 @@ export const sets = [
 03-1:25@hw2; 상태 baseline b(s)를 빼도 정책경사 기댓값이 보존되는 핵심 항등식은?; Eₐ[∇θlogπθ(a|s)b(s)]=0.; b(s)가 선택된 행동에 의존하지 않아 확률합의 기울기로 묶인다.
 03-1:30; actor와 critic은 각각 무엇을 학습하는가?; actor는 정책, critic은 가치 또는 advantage 추정.; critic의 피드백이 actor의 업데이트 가중치를 제공한다.
 03-2:09@hw2; HW2 GAE의 역순 반복에서 <code>delta</code>를 <code>values</code>, <code>rewards</code>, <code>terminals</code>, <code>gamma</code>로 적자. <code>values</code>에는 마지막 더미 값 0을 붙였다.; <code>delta = rewards[i] + gamma * (1.0 - terminals[i]) * values[i+1] - values[i]</code>; 마지막 더미 값은 배열 끝에서 인덱스를 안전하게 읽게 한다. 배열 중간의 rollout 경계에서는 마스크가 다음 궤적의 첫 value를 제거한다.
-03-2:18@hw2; HW2 PPO에서 <code>logp</code>, <code>old_logp</code>, <code>advantages</code>, <code>ppo_cliprange</code>로 최소화할 actor 손실을 적자.; <code>ratio = torch.exp(logp - old_logp)</code><br><code>clipped = ratio.clamp(1 - ppo_cliprange, 1 + ppo_cliprange)</code><br><code>loss = -torch.minimum(ratio * advantages, clipped * advantages).mean()</code>; PPO 식은 두 항의 최솟값을 최대화한다. PyTorch optimizer가 손실을 최소화하므로 앞에 음수를 붙인다.
+03-2:18@hw2:code; HW2 PPO에서 <code>logp</code>, <code>old_logp</code>, <code>advantages</code>, <code>ppo_cliprange</code>로 최소화할 actor 손실을 적어라.; ratio = torch.exp(logp - old_logp)\nclipped = ratio.clamp(1 - ppo_cliprange, 1 + ppo_cliprange)\nloss = -torch.minimum(ratio * advantages, clipped * advantages).mean(); 확률비에 advantage를 곱한 두 값을 표본별로 비교한다. 최솟값을 최대화하므로 손실에는 음수를 붙인다.
 03-2:18@hw2; PPO에서 $\widehat A_t=-2$, $\epsilon=0.2$, 확률비 $\rho_t=0.6$일 때 표본 하나의 최대화 목적값은?; $\min(0.6\cdot(-2),0.8\cdot(-2))=-1.6$.; $\widehat A_t$가 음수라 더 작은 비율에 곱한 값이 오히려 더 크다. 0.8 아래에서 확률을 더 줄여도 목적값의 추가 이득은 없다.
 04-1:13@hw3; DQN replay buffer에서 무작위 minibatch를 쓰는 이유 둘은?; 연속 샘플 상관 완화, 과거 경험 재사용.; 둘은 안정성과 표본 효율에 각각 기여한다.
 04-1:18@hw3; 행동이 $m$개이고 greedy 분기에서 항상 같은 행동을 고른다. 균등 $\epsilon$-greedy에서 그 행동의 전체 선택확률은?; $1-\epsilon+\epsilon/m$.; 확률 $1-\epsilon$의 활용과 확률 $\epsilon$의 탐색에서 모두 그 행동이 나올 수 있다.
-04-1:16@hw3; HW3의 <code>next_qa_values</code>가 $[B,m]$이고 <code>next_action</code>을 <code>argmax(dim=1, keepdim=True)</code>로 구했다. 다음 Q를 $[B]$로 읽는 코드는?; <code>next_qa_values.gather(1, next_action).squeeze(1)</code>; <code>keepdim=True</code>여서 인덱스가 이미 $[B,1]$이다. 행동 열만 없애면 $B=1$이어도 표본 축은 남는다.
+04-1:16@hw3:code; HW3에서 <code>next_qa_values</code>가 $[B,m]$, <code>next_action</code>이 $[B,1]$일 때 선택한 다음 행동의 Q를 $[B]$로 꺼내라.; next_q_values = next_qa_values.gather(1, next_action).squeeze(1); 행동 후보 차원에서 선택한 열 하나만 읽는다. 행동축만 지워 배치축을 유지한다.
 04-1:27@hw3; 한 단계만 있는 동등 보상 m개 행동 toy 예제에서 max 추정은 왜 m이 커질수록 위로 치우치는가?; 더 큰 양의 잡음을 가진 행동이 선택될 기회가 늘기 때문이다.; true Q가 모두 같아도 E[max noisy Q]는 보통 0보다 크다.
 04-1:32; PER에서 큰 TD 오차를 가진 전이를 더 자주 뽑는 목적과 그 부작용을 하나씩 적자.; 예측이 많이 어긋난 전이를 자주 학습한다. 균등 replay보다 그 전이가 손실에 더 많이 반영된다.; 이 표본분포 차이는 중요도 가중치로 보정할 수 있다. 큰 TD 오차가 보상 잡음에서 왔다면 자주 뽑는 이점은 작다.
 05-1:14; DDPG에서 actor μθ(s)의 출력은 확률인가 행동인가?; 결정적 행동.; 탐색 중에는 행동에 외부 잡음을 더할 수 있다.
@@ -183,7 +187,7 @@ export const sets = [
 `, 'mc'),
     short: parse(String.raw`
 01-1:29; 로봇 보행을 RL로 모델링할 때 상태·행동·보상의 예를 각각 하나씩 들자.; 상태: 관절 자세, 행동: 모터 명령, 보상: 전진 속도.; 낙상 패널티나 에너지 비용을 더할 수 있다.
-01-2:13@hw1; HW1 sample_random_data에서 observation과 action의 짝을 유지하는 인덱싱 방식은?; <code>idx</code>를 한 번 뽑아 <code>observations[idx]</code>와 <code>actions[idx]</code> 등 모든 배열에 재사용한다.; 배열마다 별도 난수를 뽑으면 한 전이가 깨진다.
+01-2:13@hw1:code#shared-indices; HW1 replay의 <code>idx</code>가 이미 뽑혔다. <code>self.obs</code>, <code>self.acs</code>, <code>self.rews</code>, <code>self.next_obs</code>, <code>self.terminals</code>에서 한 배치를 이 순서대로 반환하라.; return (self.obs[idx], self.acs[idx], self.rews[idx],\n        self.next_obs[idx], self.terminals[idx]); 같은 인덱스로 관측, 행동, 보상, 다음 관측, 종료를 꺼내 전이의 짝을 보존한다.
 01-2:25; ACT가 단일 행동 대신 예측하는 단위는?; action chunk, 즉 짧은 연속 행동 묶음.; 조작 정책의 시간적 일관성을 높이는 설계다.
 01-2:35; diffusion policy가 단일 평균 예측보다 유리한 행동 분포의 성질은?; 여러 행동 모드가 공존하는 다봉성.; 한 물체를 왼쪽 또는 오른쪽으로 우회하는 행동을 모두 표현할 수 있다.
 02-1:16; γ가 0에 가까울 때와 1에 가까울 때 정책의 시간적 관점은?; 0에 가까우면 즉시 보상, 1에 가까우면 먼 미래도 크게 반영.; γ는 유효 시간 범위와 수렴 조건에도 관련된다.
@@ -197,11 +201,11 @@ export const sets = [
 03-1:29; advantage가 음수인 행동의 log probability는 정책경사 ascent에서 어느 방향으로 변하는가?; 대체로 감소하는 방향.; 평균보다 못한 행동의 선택 가능성을 낮춘다.
 03-1:26; baseline이 unbiased gradient를 보장해도 나쁜 baseline이 불리한 이유는?; gradient 추정 분산을 오히려 늘릴 수 있다.; 불편성과 작은 분산은 별개의 성질이다.
 03-2:09@hw2; λ=0인 GAE와 λ≈1인 GAE의 일반적인 bias–variance 경향은?; λ=0은 짧고 분산이 낮지만 가치함수 편향에 민감, λ≈1은 긴 반환과 높은 분산.; 정확한 경향은 가치함수와 환경에도 의존한다.
-03-2:18@hw2; HW2 연속 Normal 정책에서 <code>dist.log_prob(actions)</code>가 $[B,d_a]$일 때 $[B]$의 로그밀도를 만드는 코드는?; <code>logp = dist.log_prob(actions).sum(dim=-1)</code>; 한 시점의 독립적인 행동 성분 밀도를 곱하므로 로그에서는 행동 축을 더한다. 표본마다 행동 벡터 하나의 로그밀도가 남는다.
+03-2:09@hw2:code#advantage-backward; HW2에서 한 궤적의 TD 잔차 배열 <code>deltas</code>와 <code>gamma</code>, <code>gae_lambda</code>가 주어졌다. 종료 뒤 advantage를 0으로 두고 전체 advantage 배열을 계산하라.; advantages = np.empty_like(deltas)\nrunning = 0.0\nfor t in range(len(deltas) - 1, -1, -1):\n    running = deltas[t] + gamma * gae_lambda * running\n    advantages[t] = running; 매 단계의 누적값은 다음 시점의 advantage다. TD 잔차는 이미 계산됐으므로 여기서는 보상이나 가치를 다시 더할 필요가 없다.
 03-2:13@hw2; importance ratio가 1이라는 것은 해당 (s,a)에서 무엇을 뜻하는가?; 새 정책과 수집 정책의 해당 행동확률이 같다.; 전체 정책이 동일하다는 뜻까지는 아니다.
 04-1:16@hw3; DQN에서 온라인 망과 target 망이 맡는 역할을 각각 말하자.; 온라인 망은 학습할 Q, target 망은 TD 목표 계산.; target 망은 느리게 갱신해 목표를 안정화한다.
 04-1:16@hw3; HW3 run_hw3.py는 truncated 전이를 replay에 넣는가?; 아니요. <code>if not truncated</code> 블록에서만 insert한다.; 저장된 terminated 전이는 done 마스크로 bootstrap을 끄며 시간 제한 전이는 이 runner에서 학습 표본에 없다.
-04-1:27@hw3; Double DQN에서 a*=argmaxₐQonline(s′,a)일 때 target은?; $y=r+\gamma(1-d)Q_{\rm target}(s',a^*)$; 온라인 망이 선택하고 target 망이 평가한다.
+04-1:27@hw3:code#double-target; HW3 Double DQN에서 <code>next_obs</code>, <code>reward</code>, <code>done</code>으로 <code>target_values</code>를 계산하라. 두 critic과 할인율은 과제의 속성을 사용한다.; with torch.no_grad():\n    next_action = self.critic(next_obs).argmax(dim=1, keepdim=True)\n    next_qa_values = self.target_critic(next_obs)\n    next_q_values = next_qa_values.gather(1, next_action).squeeze(1)\n    target_values = reward + self.discount * (1 - done.float()) * next_q_values; 온라인 망에서 열을 정하고 target 망에서 그 열을 읽는다. 실제 종료 전이에서는 보상만 남고, target 계산에는 경사가 흐르지 않는다.
 04-1:29; $n>1$인 Q 목표에서 마지막을 greedy 값으로 채워도 수집 정책의 영향이 남는 부분은?; 중간 행동 $a_{t+1},\ldots,a_{t+n-1}$이 만든 보상과 상태다.; 처음 행동 $a_t$는 현재 Q의 조건이다. 마지막의 최댓값은 중간에 실제로 취한 행동을 바꾸지 못한다.
 04-1:38; C51에서 Bellman으로 이동한 반환 질량이 지지점 사이에 놓이면 무엇을 하는가?; 인접한 고정 지지점들로 확률 질량을 투영한다.; 고정 범위와 간격을 유지하며 분포를 학습한다.
 05-1:15; DDPG가 유한 이산 행동의 max 연산 대신 사용하는 것은?; 결정적 actor μθ(s)의 행동 출력.; critic의 Q(s,μθ(s))를 높이는 방향으로 actor를 학습한다.

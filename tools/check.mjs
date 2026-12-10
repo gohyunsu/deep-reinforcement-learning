@@ -24,7 +24,7 @@ for (const file of files) {
   if (!allowed.has(ext)) fail('Unexpected public file: ' + file);
 }
 const htmlFiles = files.filter(file => file.endsWith('.html'));
-if (htmlFiles.length !== manifest.length + assignments.length + 4)
+if (htmlFiles.length !== manifest.length + assignments.length + 5)
   fail('Unexpected HTML page count: ' + htmlFiles.length);
 let slides = 0;
 for (const chapter of manifest) {
@@ -90,13 +90,12 @@ function checkExam(name, sets, counts, scope, homeworkIds) {
           !Number.isInteger(question.answer) || question.answer < 0 || question.answer > 3))
           fail('Bad multiple choice in ' + set.id);
         if (type === 'short' && !question.answer) fail('Missing short answer in ' + set.id);
-        if (name !== 'final') continue;
-        if (/[가-힣]/.test(question.prompt + (question.choices ?? []).join('')) ||
-          !/[가-힣]/.test(question.explanation))
+        if (name === 'final' && (/[가-힣]/.test(question.prompt + (question.choices ?? []).join('')) ||
+          !/[가-힣]/.test(question.explanation)))
           fail('Final question language mismatch: ' + question.prompt);
         if (question.skill === 'code') {
           if (type !== 'short' || !assignment || !question.answer.startsWith('~~~python\n'))
-            fail('Missing final coding answer: ' + question.prompt);
+            fail('Missing coding answer: ' + question.prompt);
           codeHomework.add(assignment.id);
         }
         if (question.skill === 'derive') derivations++;
@@ -106,7 +105,7 @@ function checkExam(name, sets, counts, scope, homeworkIds) {
       fail('Missing lecture in set ' + set.id + ': ' + chapter.id);
     for (const id of homeworkIds) {
       if (!seenHomework.has(id)) fail('Missing homework in set ' + set.id + ': ' + id);
-      if (name === 'final' && !codeHomework.has(id)) fail('Missing final hand-coding coverage: ' + id);
+      if (!codeHomework.has(id)) fail('Missing hand-coding coverage in ' + name + '/' + set.id + ': ' + id);
     }
     if (name === 'final' && !derivations) fail('Missing final derivations');
   }
@@ -117,14 +116,21 @@ function checkExam(name, sets, counts, scope, homeworkIds) {
     !page.includes('단답형 ' + counts[2])) fail('Exam practice page missing questions/format: ' + name);
   if ([...page.matchAll(/data-feedback tabindex="-1" hidden><\/div><template data-feedback-template>/g)].length !==
     expectedQuestions) fail('Exam feedback must stay out of the rendered page until revealed: ' + name);
+  if (!page.includes('href="../review/index.html#' + name + '"')) fail('Missing exam review link: ' + name);
 }
 if (midtermSets.length !== 3 || finalSets.length !== 2) fail('Wrong number of exam practice sets');
 const afterMidterm = chapter => Number(chapter.id.slice(0, 2)) >= 7;
 checkExam('midterm', midtermSets, [25, 4, 29], chapter => !afterMidterm(chapter), ['hw1', 'hw2', 'hw3']);
 checkExam('final', finalSets, [20, 10, 30], afterMidterm, ['hw4', 'hw5', 'hw6', 'hw7']);
 const home = fs.readFileSync(path.join(docs, 'index.html'), 'utf8');
-if (!['midterm/index.html', 'midterm/models.html', 'final/index.html'].every(page => home.includes('href="' + page + '"')))
+if (!['midterm/index.html', 'midterm/models.html', 'final/index.html', 'review/index.html']
+  .every(page => home.includes('href="' + page + '"')))
   fail('Exam pages missing from home');
+const review = fs.readFileSync(path.join(docs, 'review/index.html'), 'utf8');
+for (const assignment of assignments) {
+  if (!review.includes('href="../assignments/' + assignment.id + '.html"'))
+    fail('Exam review missing assignment: ' + assignment.id);
+}
 const models = fs.readFileSync(path.join(docs, 'midterm/models.html'), 'utf8');
 if ([...models.matchAll(/class="model-group"/g)].length !== groups.length ||
   !models.includes('Double DQN') || !models.includes('IQL')) fail('Model comparison incomplete');
