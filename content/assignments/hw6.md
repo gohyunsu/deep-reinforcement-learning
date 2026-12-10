@@ -98,7 +98,9 @@ return sum_of_rewards.mean(axis=0)                # [K]
 
 `reshape`한 배열의 $iK+k$번째 줄은 $i$번째 모델과 $k$번째 후보에 대응한다. 행동 배열도 `repeat`로 같은 순서에 놓아야 한다. 이후 `obs = next_obs`가 각 모델의 경로를 다음 단계로 넘긴다.
 
-Random shooting은 균등하게 뽑은 $K$개 행동열 중 최고 점수의 첫 행동을 쓴다. CEM은 상위 $J$개 elite로 후보 분포를 좁힌다. Elite 행동열을 $A^{(1)},\ldots,A^{(J)}$라 하면 각 시점·행동 성분에서 $\mu=J^{-1}\sum_j A^{(j)}$, $\sigma^2=J^{-1}\sum_j(A^{(j)}-\mu)^2$를 계산한다. 이 평균과 분산은 대각 Gaussian을 elite에 최대우도로 맞춘 값이다.
+Random shooting은 균등하게 뽑은 $K$개 행동열 중 최고 점수의 첫 행동을 쓴다. CEM은 상위 $J$개 행동열에 다음 후보 분포를 맞춘다. 대각 Gaussian에서는 각 시점·행동 성분을 따로 맞출 수 있다. 한 성분의 elite 값들을 $x_1,\ldots,x_J$, 그 성분의 Gaussian 평균과 분산을 $\mu,v$라 하면 음의 로그우도에서 상수를 빼고 남는 항은 $\tfrac{J}{2}\log v+\tfrac{1}{2v}\sum_j(x_j-\mu)^2$다.
+
+$\mu$로 미분하면 $\sum_j(\mu-x_j)/v$이므로 평균에서 0이다. 그 평균을 고정하고 $v$로 미분하면 $\tfrac{J}{2v}-\tfrac{\sum_j(x_j-\mu)^2}{2v^2}$이므로 분산에는 제곱 편차의 평균을 쓴다. 이 계산이 코드의 `mean(axis=0)`과 `std(axis=0)`이다. 값이 모두 같으면 분산 0으로 수축하므로 그 성분에서 같은 값만 다시 뽑힌다.
 
 `get_action`에서 처음 만든 균등 후보 `action_sequences`를 아래 반복에 넣는다. `cem_alpha`는 새 통계의 반영 비율이며 제공된 설정은 1이다. 첫 반복에는 이전 Gaussian이 없으므로 elite 통계로 초기화한다.
 
