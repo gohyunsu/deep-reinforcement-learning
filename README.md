@@ -2,7 +2,7 @@
 
 [학습 사이트](https://gohyunsu.github.io/deep-reinforcement-learning/)
 
-강화학습의 순차 의사결정부터 모방학습, 정책경사, 가치 기반 방법, 오프라인·모델 기반 강화학습, 탐색, 보상학습, skill, 계층적 RL, sim-to-real, 휴머노이드 제어와 생성 모델까지 연결하는 한국어 학습 가이드입니다. 22개 장의 845개 슬라이드에 각각 대응하는 이미지와 해설을 함께 배치했습니다. 수식의 전제와 유도, 직관, 구현에서 자주 혼동하는 부분, 실제 연구 사례를 본문에서 설명하며 필요한 곳에 추가 질문을 접어 두었습니다.
+순차 의사결정에서 출발해 정책과 가치함수를 학습하고, 게임과 로봇 제어에 적용하는 한국어 가이드입니다. 24개 장의 슬라이드 875장에 이미지와 해설을 함께 배치했습니다. 수식은 기호와 가정을 먼저 소개하고, 유도 과정과 실제 사례를 연결합니다.
 
 ## 구성
 
@@ -21,6 +21,8 @@
 | 13-1 · 13-2 | Sim-to-real, 로봇 조작과 보행 |
 | 14-1 | 휴머노이드 보행, 모션 추종, 전신 조작 |
 | 14-2 | Decision Transformer, 영상 계획과 World Action Models |
+| 15-1 | 시각 표현, CURL, RAD와 SADA |
+| 15-2 | 범용 모델의 로봇 제어, 능동 관측과 시스템 평가 |
 
 [과제 1](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw1.html)은 BC와 DAgger, [과제 2](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw2.html)는 정책경사와 PPO, [과제 3](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw3.html)은 DQN을 다룹니다. [과제 4](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw4.html)는 SAC, [과제 5](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw5.html)는 CQL, [과제 6](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw6.html)는 dynamics model과 MPC, [과제 7](https://gohyunsu.github.io/deep-reinforcement-learning/assignments/hw7.html)은 사람의 선호로 보상을 학습하는 RLHF를 다룹니다. 각 페이지는 구현할 함수와 데이터 흐름, 실험 질문을 함께 다루며 관련 슬라이드에서도 연결됩니다.
 
@@ -30,7 +32,7 @@
 
 ## 기말고사 연습
 
-[기말고사 연습](https://gohyunsu.github.io/deep-reinforcement-learning/final/)은 Model-based RL부터 생성 모델까지의 강의와 HW4–7을 다룹니다. 2세트에 영어 문제 120개를 배치했습니다. 각 세트는 T/F 20개, 객관식 10개, 단답형 30개이며 수식 유도와 과제 TODO 손코딩 문제를 포함합니다. 한국어 해설과 관련 강의·과제는 답을 확인할 때 함께 볼 수 있습니다.
+[기말고사 연습](https://gohyunsu.github.io/deep-reinforcement-learning/final/)은 Model-based RL부터 범용 모델의 로봇 제어까지의 강의와 HW4–7을 다룹니다. 2세트에 영어 문제 120개를 배치했습니다. 각 세트는 T/F 20개, 객관식 10개, 단답형 30개이며 수식 유도와 과제 TODO 손코딩 문제를 포함합니다. 한국어 해설과 관련 강의·과제는 답을 확인할 때 함께 볼 수 있습니다.
 
 ## 프로젝트 구조
 

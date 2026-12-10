@@ -139,7 +139,7 @@ function writeIndex() {
     '<p class="midterm-home-intro">범위별 연습 문제를 풀고, 답과 해설에서 관련 강의와 과제로 돌아갈 수 있다.</p>' +
     '<div class="overview-grid">' +
     '<a class="overview-card card-blue" href="midterm/index.html"><div class="overview-card-top"><span>3 SETS</span><span>174문항</span></div><h3>중간고사 연습</h3><p>Model-based RL 이전 강의와 HW1–3</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
-    '<a class="overview-card card-blue" href="final/index.html"><div class="overview-card-top"><span>FINAL PRACTICE</span><span>' + finalSets.reduce((total, set) => total + set.tf.length + set.mc.length + set.short.length, 0) + '문항</span></div><h3>기말고사 연습</h3><p>Model-based RL부터 생성 모델까지 · HW4–7</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
+    '<a class="overview-card card-blue" href="final/index.html"><div class="overview-card-top"><span>FINAL PRACTICE</span><span>' + finalSets.reduce((total, set) => total + set.tf.length + set.mc.length + set.short.length, 0) + '문항</span></div><h3>기말고사 연습</h3><p>Model-based RL부터 범용 모델의 로봇 제어까지 · HW4–7</p><div class="card-arrow">연습 시작 <span>↗</span></div></a>' +
     '<a class="overview-card card-teal" href="midterm/models.html"><div class="overview-card-top"><span>MODEL MAP</span><span>4개 계열</span></div><h3>주요 모델 비교</h3><p>학습 데이터, 업데이트 방식, 강점과 한계를 한눈에 정리</p><div class="card-arrow">비교표 보기 <span>↗</span></div></a>' +
     '</div></section>' +
     '<section id="assignments" class="learning-path"><h2>과제 가이드</h2>' +
@@ -216,7 +216,8 @@ const topicNames = {
   '05-2':'벤치마크', '06':'Offline RL', '07-1':'Model-based RL', '07-2':'Dreamer · TD-MPC',
   '09-1':'AlphaGo · MCTS', '09-2':'보상학습', '10-1':'RLHF · DPO', '10-2':'Skill Discovery',
   '12-1':'계층적 RL I', '12-2':'계층적 RL II', '13-1':'Sim-to-Real I', '13-2':'Sim-to-Real II',
-  '14-1':'휴머노이드 제어', '14-2':'강화학습을 위한 생성 모델'
+  '14-1':'휴머노이드 제어', '14-2':'강화학습을 위한 생성 모델',
+  '15-1':'시각 표현 학습', '15-2':'범용 모델과 로봇 제어'
 };
 function refHtml(slide, homework) {
   const [id, number] = slide.split(':');
@@ -233,6 +234,7 @@ function midtermNav(current) {
 function renderQuestion(question, setId, index, number, english) {
   const lang = english ? ' lang="en"' : '';
   const id = setId + '-' + question.type + '-' + String(index + 1).padStart(2, '0');
+  const progressId = question.revision ? id + '-' + question.revision : id;
   const topic = topicNames[question.slide.split(':')[0]];
   const meta = '<div class="question-meta"><span>' + String(number).padStart(2, '0') + '</span>' +
     '<span>' + escapeHtml(topic) + '</span>' +
@@ -252,7 +254,7 @@ function renderQuestion(question, setId, index, number, english) {
     '<template data-feedback-template>' + answerHtml +
     '<p>' + inlineMath(question.explanation) + '</p></template>';
   const answer = question.type === 'tf' ? (question.answer ? 0 : 1) : question.answer;
-  return '<article class="question-card" id="' + id + '" data-question-id="' + id +
+  return '<article class="question-card" id="' + id + '" data-question-id="' + progressId +
     '" data-type="' + question.type + (question.type === 'short' ? '' : '" data-answer="' + answer) + '" data-slide="' + question.slide +
     '" data-homework="' + (question.homework || '') + '">' + meta +
     '<h3' + lang + '>' + inlineMath(question.prompt) + '</h3>' + choices + feedback +
@@ -290,7 +292,7 @@ function writePractice(exam, sets) {
       '<a href="../midterm/index.html">중간고사 연습</a><a class="is-current" href="index.html" aria-current="page">기말고사 연습</a></nav>'
     : midtermNav('practice');
   const intro = english
-    ? 'Model-based RL부터 생성 모델까지의 강의와 HW4–7을 연습한다. 문제는 영어로, 해설은 한국어로 제공한다.'
+    ? 'Model-based RL부터 범용 모델의 로봇 제어까지의 강의와 HW4–7을 연습한다. 문제는 영어로, 해설은 한국어로 제공한다.'
     : 'Model-based RL 이전 강의와 HW1–3을 다룬다. 개념 확인부터 수식과 코드까지 세 세트로 연습한다.';
   const notices = english
     ? '<details class="exam-notice"><summary>12월 12일 기말고사 안내</summary>' +

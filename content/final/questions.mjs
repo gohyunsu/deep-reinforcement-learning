@@ -1,10 +1,12 @@
 // Each row uses " | " between reference, prompt, answer, and Korean explanation.
 // Multiple-choice rows include four choices before the zero-based answer.
-// A reference can add @hwN and :code or :derive. Code answers encode line breaks as \n.
+// A reference can add @hwN and :code or :derive. A #suffix starts new progress for a revised question.
+// Code answers encode line breaks as \n.
 function questions(type, text) {
   return text.trim().split('\n').map((line, index) => {
     const [reference, prompt, ...fields] = line.split(' | ');
-    const [slide, assignment, skill] = reference.match(/^(\d{2}(?:-\d)?:\d{2})(?:@(hw[4-7]))?(?::(code|derive))?$/)?.slice(1) ?? [];
+    const [slide, assignment, skill, revision] =
+      reference.match(/^(\d{2}(?:-\d)?:\d{2})(?:@(hw[4-7]))?(?::(code|derive))?(?:#([a-z-]+))?$/)?.slice(1) ?? [];
     if (!slide || !prompt || fields.length !== (type === 'mc' ? 3 : 2)) {
       throw new Error('Malformed final ' + type + ' row ' + (index + 1) + ': ' + line);
     }
@@ -13,7 +15,7 @@ function questions(type, text) {
     if (type === 'tf' && !['T', 'F'].includes(key)) throw new Error('Unknown T/F key: ' + key);
     const answer = type === 'tf' ? key === 'T' : type === 'mc' ? Number(key)
       : skill === 'code' ? '~~~python\n' + key.replaceAll('\\n', '\n') + '\n~~~' : key;
-    return {type, slide, homework: assignment ?? null, skill: skill ?? null, prompt, choices, answer, explanation};
+    return {type, slide, homework: assignment ?? null, skill: skill ?? null, revision, prompt, choices, answer, explanation};
   });
 }
 
@@ -21,7 +23,7 @@ const setA = {
   id: 'a', title: '세트 A · 원리와 구현',
   tf: questions('tf', String.raw`
 07-1:22 | After planning a full action sequence, MPC normally executes the whole sequence before observing again. | F | MPC는 보통 첫 행동만 실행한 뒤 실제 관측에서 다시 계획한다. 앞선 상태 예측이 틀렸어도 새 관측에서 출발할 수 있다.
-07-1:18 | With a Lipschitz dynamics model, a small one-step prediction error can still accumulate along a rollout. | T | 다음 예측은 이전의 예측 상태를 입력으로 받는다. 한 단계 오차가 작아도 지평을 늘리면 이전 오차와 새 오차가 함께 쌓인다.
+15-1:03#curl-views | In CURL, the positive pair can be formed by independently cropping the same replay observation twice. | T | 같은 관측의 두 crop이 query와 positive key가 된다. 시간상 이웃한 두 프레임을 찾을 필요는 없다.
 07-2:10 | During a Dreamer imagination rollout, the prior can advance the latent state without seeing the next real image. | T | Posterior는 실제 관측을 사용한다. Imagination에서는 가상의 다음 화면이 주어지지 않아 이전 잠재 상태와 행동으로 prior를 전개한다.
 07-2:26 | TD-MPC can include a terminal value estimate after a short imagined reward sequence. | T | 짧은 지평 안에서는 보상을 직접 예측하고, 그 이후의 성과는 마지막 상태의 Q로 추정한다.
 09-1:12 | A leaf score stored from the side-to-move perspective must have the same sign at every ancestor in alternating-play, zero-sum Go. | F | 흑의 이득은 백의 손해다. 각 간선에서 둘 차례인 쪽의 점수로 저장한다면 한 수 올라갈 때마다 부호가 바뀐다.
@@ -68,7 +70,7 @@ const setA = {
 10-2:25:derive | Sum $r_t=(\Phi(s_{t+1})-\Phi(s_t))^\mathsf Tz$ over an undiscounted trajectory of length $T$ with fixed skill $z$. | $\sum_{t=0}^{T-1}r_t=(\Phi(s_T)-\Phi(s_0))^\mathsf Tz$. | 중간 상태의 표현은 앞 전이에서 더해지고 뒷 전이에서 빠진다. 스킬을 고정하고 할인하지 않아야 같은 항끼리 정확히 상쇄된다.
 12-1:25:derive | At the nonterminal arrival state $s'$, derive the arrival value $U(s',\omega)$ of the current option $\omega$ with termination probability $\beta_\omega(s')$. | $U(s',\omega)=(1-\beta_\omega(s'))Q_h(s',\omega)+\beta_\omega(s')V_h(s')$. | 현재 option을 계속할 때의 가치 $Q_h$와 상위 정책에 결정을 돌려줄 때의 가치 $V_h$를 종료 확률로 평균한다.
 12-2:57:derive | For four primitive rewards $r_0,r_1,r_2,r_3$, group their discounted sum into two blocks of length 2. | $(r_0+\gamma r_1)+\gamma^2(r_2+\gamma r_3)$. | 각 블록 내부의 상대 할인과, 두 번째 블록이 두 단계 뒤 시작한다는 절대 할인을 따로 적용한다.
-13-1:10:derive | In domain randomization, low friction occurs with probability $0.2$ and high friction with probability $0.8$. A policy's expected returns in those settings are $-3$ and $5$. Compute its training objective and state what the result cannot certify. | $0.2(-3)+0.8(5)=3.4$. This average does not certify acceptable performance in the low-friction setting. | 자주 만나는 조건의 5점이 전체 평균을 높인다. 낮은 마찰에서의 실패는 평균 하나로 가려질 수 있다.
+15-2:07:derive#camera-belief | An object is on the left with probability $0.6$ and on the right with probability $0.4$. Moving the camera does not move the object. The observed cue has likelihood $0.25$ on the left and $0.75$ on the right. Compute the posterior probability that the object is on the right. | $\frac{0.75\cdot 0.4}{0.25\cdot 0.6+0.75\cdot 0.4}=\frac{2}{3}$. | 물체가 움직이지 않아 예측 확률은 그대로다. 각 가설에서 단서를 볼 가능성을 곱한 뒤 두 질량의 합으로 나누면 관측 뒤 확률을 얻는다.
 13-2:35 | What are the input and training target of the RMA adaptation module? | Recent robot observation/action history and the privileged environment encoder's latent vector $z_t$. | 질량·마찰 같은 실제 물리 인자를 정책이 필요로 하는 잠재 표현으로 압축한다. 적응 모듈은 실물에서도 읽을 수 있는 이력만 받아 그 잠재 표현을 맞힌다.
 14-1:29 | In the PULSE downstream controller, write the latent code sent to the decoder if $\mu_\psi(s_t)$ is the prior mean and $\Delta z_t$ is the task policy output. What does a zero output do? | $z_t=\mu_\psi(s_t)+\Delta z_t$. For $\Delta z_t=0$, the command is $a_t=D_\theta(s_t,\mu_\psi(s_t))$. The motion prior can still change with the current pose. | 0은 잔차가 0이라는 뜻이다. 현재 자세가 바뀌면 prior 평균도 달라질 수 있으므로 관절이 정지한다는 뜻은 아니다. 실제 관절 명령은 decoder가 만든다.
 14-2:12:derive | Starting from $G_t=r_t+\gamma G_{t+1}$, derive the next target for a return-conditioned policy with discount $\gamma>0$. How does it reduce in the original undiscounted case? | $R_{t+1}^{\rm tar}=(R_t^{\rm tar}-r_t)/\gamma$. At $\gamma=1$, subtract the observed reward. | 지금 받은 보상을 먼저 빼고, 미래에 한 번 적용된 할인을 풀어야 다음 시점의 단위가 된다. 훈련의 반환 정의도 같은 할인 관례를 써야 한다.
@@ -91,7 +93,7 @@ const setB = {
   id: 'b', title: '세트 B · 계산과 응용',
   tf: questions('tf', String.raw`
 07-1:14 | Standard diagonal-Gaussian CEM fits separate marginal variances across the action-sequence coordinates. | T | Elite를 후보 축으로 평균해 시점과 행동 좌표별 분산을 얻는다. 좌표 사이의 공분산은 이 표현에 저장되지 않는다.
-07-1:25 | A policy distilled from an MPC planner is guaranteed to outperform the planner on unseen states. | F | 지도학습은 보았던 상태에서 planner의 행동을 근사한다. 교사의 계획 오류나 실행 분포의 차이도 성능에 영향을 준다.
+15-2:15#rollout-clock | A selected rollout's wall-clock completion time is enough to determine a policy's mean completion time across runs. | F | 한 영상에는 한 번의 실행 시간만 담긴다. 평균을 구하려면 동일한 측정 조건에서 여러 번 실행하고 실패와 시간 제한을 어떻게 집계할지 정해야 한다.
 07-2:14 | Freezing world-model parameters necessarily prevents differentiating the imagined outcome with respect to actor actions. | F | 가중치를 갱신하지 않아도 모델 출력의 입력 행동에 대한 미분은 계산할 수 있다.
 07-2:27 | TD-MPC's task-oriented latent dynamics must reconstruct all pixels to learn a latent transition. | F | 잠재 전이의 일관성, 예측 보상, 가치 학습이 어떤 정보를 담을지 정한다. 이미지 자체의 완전한 복원이 목표는 아니다.
 09-1:06 | MCTS can allocate different numbers of simulations to different branches. | T | 트리에서 가치가 높거나 탐색할 가치가 있는 간선에 시뮬레이션을 집중한다. 모두 같은 횟수로 펼칠 필요는 없다.
@@ -125,7 +127,7 @@ const setB = {
 `),
   short: questions('short', String.raw`
 07-1:14:derive | For scalar elite values $x_1,\ldots,x_J$ and a Gaussian with known nonzero variance, show by differentiation why the CEM mean update is the elite average. | Differentiating $\sum_i(x_i-\mu)^2/(2\sigma^2)$ gives $\sigma^{-2}\sum_i(\mu-x_i)$. Setting it to zero yields $\mu=J^{-1}\sum_i x_i$. | 분산을 고정하면 평균과 관련된 항은 제곱오차뿐이다. 평균을 좌우로 움직이는 오차의 합이 0인 곳이 최대우도 해다.
-07-1:18 | With $L=2$, one-step error bound $\varepsilon=0.1$, and identical initial states, compute the error bound after three model steps. | $e_3\le0.1(1+2+4)=0.7$. | 첫 단계의 오차가 두 번 더 전파되고, 둘째 단계의 오차는 한 번 전파된다. 마지막 0.1은 바로 더해진다.
+15-1:10:derive#clean-target | Fix a replay transition with discount $\gamma=0.9$ and termination flag $d=0$. The target value $\bar V$ evaluated on a strongly augmented next frame has conditional variance $4$ over the augmentation. Compute the corresponding variance of the one-step TD target $r+\gamma(1-d)\bar V$. What changes if $d=1$? | $0.9^2\cdot4=3.24$. For $d=1$, it becomes $0$. | 같은 전이의 보상 $r$은 상수다. 미래 가치에 곱한 계수는 분산에서 제곱된다. 종료 전이는 미래 항이 없어 영상 변형에 따라 목표가 달라지지 않는다.
 07-2:14:derive | With fixed initial state $x$ and action $a=\mu_\theta(x)$, derive the column gradient of $J=r(x,a)+\gamma V(F(x,a))$ with respect to $\theta$. Treat the model and critic parameters as fixed. | $\nabla_\theta J=(D_\theta\mu_\theta)^\mathsf T[\nabla_a r+\gamma(D_a F)^\mathsf T\nabla_{x'}V]$, where $x'=F(x,a)$. | 행동은 즉시 보상과 다음 상태를 동시에 바꾼다. 두 경로에서 얻은 행동 기울기를 합치고 actor Jacobian의 전치로 파라미터까지 보낸다.
 07-2:29 | In TD-MPC, what is the target for latent consistency and why should it be distinguished from the TD target? | The target encoder output for the next real observation. The TD target is a scalar reward-plus-bootstrap value for the critic. | 같은 전이에서 두 목표를 만들지만 하나는 다음 상태의 표현 벡터, 다른 하나는 미래 반환의 스칼라다. 전이 모델과 critic이 각각 무엇을 맞히는지가 다르다.
 09-1:12:derive | Derive the incremental update of an edge mean $Q$ after $N$ previous visits and one new local-perspective result $u$. | $Q_{\rm new}=(NQ+u)/(N+1)=Q+(u-Q)/(N+1)$. | 이전 평균에 방문 수를 곱하면 지난 점수의 총합이다. 새 점수를 더한 뒤 새 방문 수로 나누면 된다.
